@@ -78,6 +78,7 @@ constexpr std::array<Page, DisplayMenu::kItems> kPageOf = {
     Page::Sound,     // EffectVolume
     Page::Game,      // GameFolder
     Page::Game,      // Language
+    Page::Screen,    // BatterySaver
 };
 
 constexpr bool fits_the_group() {
@@ -109,7 +110,7 @@ constexpr std::array<std::string_view, DisplayMenu::kItems> kLabels = {
     "display.autosave",      "display.music",
     "display.music_volume",  "display.effects",
     "display.effect_volume", "display.game_folder",
-    "display.language"};
+    "display.language",      "display.battery_saver"};
 
 /// UTF-8 as the texts of the current language are drawn.
 std::string shown(std::string_view utf8) {
@@ -130,7 +131,10 @@ std::string hint(const DisplayModel& model, DisplayMenu::Page page) {
     std::string text =
         ui::tr(page == DisplayMenu::Page::Screen && ui::steppers() ? "display.hint.screen.touch"
                                                                    : kPageHints[static_cast<std::size_t>(page)]);
-    if (page == DisplayMenu::Page::Game && (model.folder_fixed || !model.installation_changeable)) {
+    if (page == DisplayMenu::Page::Game && model.handheld) {
+        text += '\n';
+        text += ui::tr("display.hint.savegames");
+    } else if (page == DisplayMenu::Page::Game && (model.folder_fixed || !model.installation_changeable)) {
         text += '\n';
         text += ui::tr(model.folder_fixed ? "display.hint.folder_fixed" : "display.hint.folder_in_menu");
     }
@@ -240,6 +244,9 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return ui::tr(s.smooth_zoom ? "display.zoom_smooth" : "display.zoom_pixels");
         case Item::Vsync:
             return on_off(s.vsync);
+        case Item::BatterySaver:
+            return s.battery_saver == BatterySaver::Low ? ui::tr("display.battery_low")
+                                                        : on_off(s.battery_saver == BatterySaver::On);
         case Item::UnitOrders:
             return ui::tr(s.original_mouse ? "display.unit_orders.left" : "display.unit_orders.right");
         case Item::EdgeScroll:
@@ -289,6 +296,9 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
         case Item::EffectVolume:
             return ui::tr("display.percent", {std::to_string(volume_percent(model.audio.effect_volume))});
         case Item::GameFolder:
+            if (model.handheld) {
+                return ui::tr("display.savegames.value");
+            }
             return folder_name(model.game_folder);
         case Item::Language:
             return language_name(model.language);
@@ -324,6 +334,10 @@ bool DisplayMenu::choose(DisplayModel& model, Item item, bool forward) {
                 return false;  // the original's levels are always drawn at whole scales
             }
             s.smooth_zoom = !s.smooth_zoom;
+            return true;
+        case Item::BatterySaver:
+            s.battery_saver =
+                static_cast<BatterySaver>((static_cast<unsigned>(s.battery_saver) + (forward ? 1U : 2U)) % 3U);
             return true;
         case Item::Vsync:
             s.vsync = !s.vsync;
@@ -486,7 +500,7 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
             return item == Item::EffectVolume ? Result::EffectVolume : Result::Audio;
         }
         if (item == Item::GameFolder) {
-            return Result::GameFolder;
+            return model.handheld ? Result::Savegames : Result::GameFolder;
         }
         if (item == Item::Language) {
             return Result::Language;
@@ -536,19 +550,22 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
     f.panel(Rect{kSide, kGroupY, kWidth - 2 * kSide, kGroupH});
     for (std::size_t i = 0; i < kItems; ++i) {
         const auto item = static_cast<Item>(i);
-        if (page_of(item) != m_page) {
+        if (page_of(item) != m_page || (item == Item::BatterySaver && !model.handheld)) {
             continue;
         }
         const std::int32_t y = kRowY + row_of(item) * kRowH;
-        const bool used = !(item == Item::WindowSize && model.settings.fullscreen) &&
-                          !(item == Item::ZoomDrawing && !model.settings.free_zoom) &&
-                          !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
-                          !(item == Item::ShowDate && !model.settings.seasons) &&
-                          !(item == Item::MusicVolume && !model.audio.music) &&
-                          !(item == Item::EffectVolume && !model.audio.effects) &&
-                          !(item == Item::GameFolder && (model.folder_fixed || !model.installation_changeable)) &&
-                          !(item == Item::Language && (model.languages.size() < 2 || !model.installation_changeable));
-        f.label(Rect{kLabelX, y, kLabelW, kRowH - 4}, ui::tr(kLabels[i]), Align::Left, used ? Tone::Normal : Tone::Dim);
+        const bool used =
+            !(item == Item::WindowSize && model.settings.fullscreen) &&
+            !(item == Item::ZoomDrawing && !model.settings.free_zoom) &&
+            !(item == Item::EdgeSpeed && !model.settings.edge_scroll) &&
+            !(item == Item::ShowDate && !model.settings.seasons) &&
+            !(item == Item::MusicVolume && !model.audio.music) &&
+            !(item == Item::EffectVolume && !model.audio.effects) &&
+            !(item == Item::GameFolder && !model.handheld && (model.folder_fixed || !model.installation_changeable)) &&
+            !(item == Item::Language && (model.languages.size() < 2 || !model.installation_changeable));
+        f.label(Rect{kLabelX, y, kLabelW, kRowH - 4},
+                ui::tr(item == Item::GameFolder && model.handheld ? "display.savegames" : kLabels[i]), Align::Left,
+                used ? Tone::Normal : Tone::Dim);
         const Id id = kItem + static_cast<Id>(i);
         const Rect value{kValueX, y, kValueW, kRowH - 6};
         if (is_slider(item)) {
@@ -575,7 +592,7 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
         f.cycle_button(id, value, value_text(model, item), used);
     }
     const std::int32_t below = kGroupY + kGroupH + 8;
-    if (m_page == Page::Game) {
+    if (m_page == Page::Game && !model.handheld) {
         // The installation's path in the last of the hint's three lines, which the hint leaves free.
         constexpr std::int32_t kLine = 22;
         constexpr std::int32_t kLineW = kWidth - 2 * kSide;

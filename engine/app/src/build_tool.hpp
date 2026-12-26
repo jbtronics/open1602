@@ -110,6 +110,11 @@ public:
     /// on in the direction it stands from `before` (the one built last), then the other sides. Empty
     /// for what is dragged out, for Kontors and for the other tools.
     [[nodiscard]] std::vector<Spot> next_spots(const Spot& placed, const std::optional<Spot>& before) const;
+    /// A road or wall being dragged that cannot get to the mouse goes as near to it as it can, instead
+    /// of not at all: a finger does not see the tile it is on. As the drag was begun, until the next.
+    void set_nearest(bool on) noexcept { m_nearest = on; }
+    /// Such a road or wall is being dragged; it ends somewhere even with the finger on the sea.
+    [[nodiscard]] bool nearest_line() const noexcept;
     /// What a finger drags hangs at it as one piece (a building, a copied layout, the building being
     /// moved), so that it may be shown beside the finger; else the drag draws from tile to tile.
     [[nodiscard]] bool carries() const noexcept;
@@ -217,6 +222,7 @@ private:
     std::optional<Spot> m_drag_start;
     bool m_anchored = false;                              ///< m_drag_start stays after its click (anchor())
     std::optional<Spot> m_held;                           ///< the drag's end while it waits (hold())
+    bool m_nearest = false;                               ///< set_nearest()
     bool m_carry = false;                                 ///< grab_held(): start and end move together
     std::vector<sim::TilePos> m_stroke;                   ///< the tiles a pier drag went over, in order
     std::optional<sim::TilePos> m_stroke_end;             ///< where the mouse of the drag was last, nullopt after a gap

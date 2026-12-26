@@ -2155,6 +2155,9 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
             case DisplayMenu::Result::GameFolder:
                 m_installation_request = DisplayMenu::Item::GameFolder;
                 break;
+            case DisplayMenu::Result::Savegames:
+                m_savegames_requested = true;
+                break;
             case DisplayMenu::Result::Language:
                 m_installation_request = DisplayMenu::Item::Language;
                 break;

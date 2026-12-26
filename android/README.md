@@ -15,7 +15,12 @@ To replace the files later, press long on the app's icon and choose "Game files"
 
 Everything lies in `Android/data/org.open1602.Open1602/files/` on the device, which a computer sees over
 USB: `game` holds the game's files, `user` the savegames, settings, mods and `open1602.log`.
-**Uninstalling the app deletes this folder**, so copy your savegames first.
+**Uninstalling the app deletes this folder**, so copy your savegames first. **Savegames** in the
+settings (tab *Gameplay*) exports all of them to a ZIP file and imports such a file or a single `.o1602`,
+also from a computer; an import never replaces a savegame that is there.
+
+To make the battery last longer the game draws 30 frames a second while it is low; **Save battery** in the
+settings (tab *Screen*) does so always or never.
 
 ## Controls
 

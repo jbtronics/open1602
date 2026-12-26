@@ -28,6 +28,7 @@ struct DisplayModel {
     WindowSize window;                     ///< the window's size now (window coordinates)
     std::vector<WindowSize> sizes;         ///< the sizes offered (window_sizes_for)
     bool controller = false;               ///< a controller or a handheld: roads with two clicks unless chosen
+    bool handheld = kHandheld;             ///< a phone: the row of the battery, and savegames for the folder
     bool in_game = false;                  ///< over a game (not the main menu or the editor): save, load and quit
     bool multiplayer = false;              ///< in a multiplayer game no game is loaded
     std::string game_folder;               ///< the installation played with (UTF-8)
@@ -43,7 +44,8 @@ public:
     /// Quit: the buttons of a game (DisplayModel::in_game). AudioHeld: a volume slider moves
     /// (DisplayModel::audio is heard, not yet saved); Audio, EffectVolume: DisplayModel::audio
     /// changed for good, the latter by letting go of the effects' slider (time for a test sound).
-    /// GameFolder, Language: the row was clicked, the viewer asks for the new one.
+    /// GameFolder, Language: the row was clicked, the viewer asks for the new one. Savegames: a
+    /// phone's row in the folder's place (which is fixed there), to export and import them.
     enum class Result : std::uint8_t {
         None,
         Changed,
@@ -56,7 +58,8 @@ public:
         Audio,
         EffectVolume,
         GameFolder,
-        Language
+        Language,
+        Savegames
     };
     /// The tabs, left to right.
     enum class Page : std::uint8_t { Screen, Sound, Controls, World, Game };
@@ -91,9 +94,10 @@ public:
         Effects,
         EffectVolume,
         GameFolder,
-        Language
+        Language,
+        BatterySaver  ///< only with DisplayModel::handheld
     };
-    static constexpr std::size_t kItems = 29;
+    static constexpr std::size_t kItems = 30;
     /// The window's size in design units (it is centred over the map).
     static constexpr std::int32_t kWidth = 680;
     static constexpr std::int32_t kHeight = 506;  // the hint below the rows has up to three lines

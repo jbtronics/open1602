@@ -11,5 +11,13 @@
     <string name="setup_error_copy">Das Kopieren ist fehlgeschlagen: %1$s</string>
     <string name="setup_error_storage">Der Speicher der App ist nicht erreichbar.</string>
     <string name="setup_error_picker">Auf diesem Gerät fehlt eine App zur Ordnerauswahl. Kopiere die Dateien stattdessen über USB nach Android/data/org.open1602.Open1602/files/game.</string>
+    <string name="saves_title">Spielstände</string>
+    <string name="saves_export">Alle in eine Datei sichern</string>
+    <string name="saves_import">Aus einer Datei einlesen</string>
+    <string name="saves_none">Es gibt noch keine Spielstände.</string>
+    <string name="saves_exported">Spielstände gesichert.</string>
+    <string name="saves_error_none">Diese Datei enthält keine Spielstände von Open1602.</string>
+    <string name="saves_error">Das hat nicht geklappt: %1$s</string>
+    <string name="saves_error_picker">Auf diesem Gerät fehlt eine App zur Dateiauswahl. Kopiere die Spielstände stattdessen über USB aus Android/data/org.open1602.Open1602/files/user/saves.</string>
     <string name="shortcut_files">Spieldateien</string>
 </resources>

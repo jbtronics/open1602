@@ -1017,7 +1017,8 @@ void MapInput::propose_next(const BuildTool::Spot& placed, const std::vector<Bui
     m_row = placed;
     for (const BuildTool::Spot& spot : spots) {
         const sim::WorldIsland& island = world().islands()[spot.island];
-        const auto [x, y] = screen_of(island.x + spot.x + 0.5, island.y + spot.y + 0.5);
+        const auto [x, y] =
+            screen_of(static_cast<double>(island.x) + spot.x + 0.5, static_cast<double>(island.y) + spot.y + 0.5);
         const auto order = over_map(x, y) ? m_tool.build_order(world(), local(), spot) : std::nullopt;
         if (!order) {
             continue;
@@ -1853,6 +1854,9 @@ void MapInput::dispatch(const SDL_Event& event) {
                         }
                     }
                 } else if (m_left_down && m_tool.dragging()) {
+                    if (m_line_end && m_tool.nearest_line()) {
+                        m_line_end = spot_at_mouse();
+                    }
                     m_tool.drag_to(m_hud && m_hud->covers(static_cast<std::int32_t>(event.motion.x),
                                                           static_cast<std::int32_t>(event.motion.y))
                                        ? std::nullopt
@@ -1986,6 +1990,9 @@ void MapInput::dispatch(const SDL_Event& event) {
                     m_tool.release();
                 }
                 if (const auto spot = spot_at_mouse(); spot && !m_tool.anchored()) {
+                    const bool finger = event.button.which == SDL_TOUCH_MOUSEID;
+                    m_tool.set_nearest(finger);
+                    m_line_end = finger ? spot : std::nullopt;
                     m_tool.press(*spot);
                 }
             } else if (event.button.button == SDL_BUTTON_LEFT) {
@@ -2341,7 +2348,11 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
     if (m_finger_up && m_tool.active()) {
         return std::nullopt;  // no finger points anywhere
     }
-    return pointed_spot();
+    const std::optional<BuildTool::Spot> spot = pointed_spot();
+    if (m_line_end && m_tool.nearest_line() && (!spot || spot->island != m_line_end->island)) {
+        return m_line_end;  // a road stops at the shore
+    }
+    return spot;
 }
 
 std::optional<BuildTool::Spot> MapInput::pointed_spot() const {

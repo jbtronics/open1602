@@ -345,6 +345,11 @@ bool BuildTool::held_line(std::uint16_t island) const noexcept {
     return held() && m_mode == Mode::Build && b != nullptr && line_kind(*b) && m_drag_start->island == island;
 }
 
+bool BuildTool::nearest_line() const noexcept {
+    const assets::BuildingType* b = selected();
+    return m_nearest && m_drag_start && m_mode == Mode::Build && b != nullptr && line_kind(*b).has_value();
+}
+
 std::vector<BuildTool::Spot> BuildTool::next_spots(const Spot& placed, const std::optional<Spot>& before) const {
     const assets::BuildingType* b = selected();
     if (m_mode != Mode::Build || b == nullptr || line_kind(*b) || area_kind(*b) || b->kind == sim::kind::kHq) {
@@ -445,8 +450,8 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
     };
     if (const auto line = line_kind(*b); m_drag_start && line) {
         // The original's path search from the drag start to the cursor.
-        const std::vector<sim::DragStep> path =
-            sim::drag_path(world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
+        const std::vector<sim::DragStep> path = sim::drag_path(
+            world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation, m_nearest);
         // Open1602: a dragged road gets bridges over rivers. A click has no direction to lay one in.
         const assets::BuildingType* bridge = *line == sim::DragLine::Road && path.size() > 1
                                                  ? bridge_for(*m_buildings, *b, world.player(player))

@@ -459,6 +459,9 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
   density-independent pixels of its edge, faster towards the edge (`finger_pull`). It must have been away
   from the edges first, as something may well be put down there. This does not depend on the setting for
   the mouse at the screen's edge, which a finger never rests at.
+- A road or wall that a finger drags where it cannot go (past the city's border, onto a building, into the
+  sea) ends on the nearest tile it reaches (`sim::drag_path` with `nearest`); with the mouse it shows
+  nothing there, as in the original.
 - Holding and two fingers are hard to find by trying, so the first game with fingers on a phone opens a
   short introduction (`DisplayMenu::show_guide`, remembered as `display.touch_guide`). The button "Touch"
   in the settings shows it again.
@@ -472,3 +475,9 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
   be pressed, on a slider's track or on the minimap.
 - A held finger shows a ring and gives the phone's long-press buzz, so that the player knows when to let
   go or to draw the rectangle.
+- A phone's settings have two rows of their own. "Save battery" draws 30 frames a second
+  (`app::FramePacer`), by default while the battery is at 20 % or less and not charging. "Savegames" takes
+  the place of the installation's folder, which is fixed there: Android's own dialogs write all savegames
+  into a ZIP file or read one (`SaveTransfer.java`), since Android deletes them with the app. An import is
+  only unpacked in Java; `app::import_saves` checks the savegames and gives them free slots, so that
+  nothing is overwritten and a savegame that is there already does not come twice.

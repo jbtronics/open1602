@@ -65,6 +65,9 @@ namespace o1602::app {
 
 namespace {
 
+/// To GameActivity.java: the dialogs to export and import savegames.
+[[maybe_unused]] constexpr Uint32 kSavegamesMessage = 0x8001;
+
 /// Why a building cannot go here, in the player's language, for the status line.
 std::string refusal_text(sim::BuildRefusal refusal) {
     const char* key = [refusal] {
@@ -1115,6 +1118,8 @@ int MapViewer::run_frames() {
         }
         m_sound->frame(m_state->world.time_ms(), delta);
 
+        transfer_saves();
+        spare_battery();
         ++frames;
         ++fps_frames;
         if (now - fps_start >= 500) {
@@ -3860,6 +3865,10 @@ annokit::core::Status MapViewer::save_slot(std::size_t slot, std::string name) {
 void MapViewer::remember_slot(std::size_t slot, std::string name, std::uint8_t humans) {
     m_slots.set(slot, std::move(name), humans);
     read_slot_meta(m_slots, save_folder(), slot);
+    slots_changed();
+}
+
+void MapViewer::slots_changed() {
     ++m_slots_revision;
     if (m_hud) {
         OptionsModel& model = m_hud->options_model();
@@ -3873,6 +3882,59 @@ void MapViewer::remember_slot(std::size_t slot, std::string name, std::uint8_t h
                                                         std::span<const std::uint8_t>(data, text.size()));
         !written) {
         std::fprintf(stderr, "slots: %s\n", written.error().message.c_str());
+    }
+}
+
+void MapViewer::transfer_saves() {
+    if (!kHandheld || !m_hud) {
+        return;
+    }
+    if (m_hud->take_savegames_request()) {
+#ifdef SDL_PLATFORM_ANDROID
+        (void)SDL_SendAndroidMessage(kSavegamesMessage, 0);
+#endif
+    }
+    const std::uint64_t now = SDL_GetTicks();
+    if (now - m_incoming_checked < 500 || m_hud->asking() || m_autosave_job) {
+        return;
+    }
+    m_incoming_checked = now;
+    const std::filesystem::path incoming = data_folder() / "incoming";
+    std::error_code ec;
+    if (!std::filesystem::is_directory(incoming, ec)) {
+        return;
+    }
+    const ImportedSaves result = import_saves(m_slots, save_folder(), incoming);
+    std::filesystem::remove_all(incoming, ec);
+    if (result.added != 0) {
+        read_slot_meta(m_slots, save_folder());
+        slots_changed();
+    }
+    std::string text = ui::tr("saves.imported", {std::to_string(result.added)});
+    if (result.known != 0) {
+        text += "\n" + ui::tr("saves.known", {std::to_string(result.known)});
+    }
+    if (result.refused != 0) {
+        text += "\n" + ui::tr("saves.refused", {std::to_string(result.refused)});
+    }
+    m_hud->ask_choice(text, {Hud::ChoiceOption{ui::tr("display.close"), std::nullopt}});
+}
+
+void MapViewer::spare_battery() {
+    if (!kHandheld) {
+        return;
+    }
+    const BatterySaver saver = m_app_settings.display.battery_saver;
+    if (const std::uint64_t now = SDL_GetTicks();
+        saver == BatterySaver::Low && (m_battery_checked == 0 || now - m_battery_checked >= 10'000)) {
+        m_battery_checked = std::max<std::uint64_t>(now, 1);
+        int percent = -1;
+        m_battery_low = SDL_GetPowerInfo(nullptr, &percent) == SDL_POWERSTATE_ON_BATTERY && percent >= 0 &&
+                        percent <= kBatteryLowPercent;
+    }
+    const bool spare = saver == BatterySaver::On || (saver == BatterySaver::Low && m_battery_low);
+    if (const std::uint64_t wait = m_frame_pacer.wait_ns(SDL_GetTicksNS(), spare ? kBatterySaverFps : 0)) {
+        SDL_DelayNS(wait);
     }
 }
 

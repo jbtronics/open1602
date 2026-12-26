@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.open1602.android;
 
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Process;
@@ -9,16 +13,23 @@ import android.view.HapticFeedbackConstants;
 import android.view.DisplayCutout;
 import android.view.View;
 import android.view.WindowInsets;
+import android.widget.Toast;
 
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
 
 import java.io.File;
+import java.io.IOException;
+import java.time.LocalDate;
 
 /** The game: SDL's activity with the engine (libmain.so). */
 public class GameActivity extends SDLActivity {
     /** The engine's message that a finger counts as held (kHoldMessage in touch_input.cpp). */
     private static final int HOLD = 0x8000;
+    /** Its message that the player wants to export or import savegames (kSavegamesMessage in map_viewer.cpp). */
+    private static final int SAVEGAMES = 0x8001;
+    private static final int REQUEST_EXPORT = 0x5A01;
+    private static final int REQUEST_IMPORT = 0x5A02;
 
     private WifiManager.MulticastLock networkGames;
 
@@ -74,6 +85,10 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected boolean onUnhandledMessage(int command, Object param) {
+        if (command == SAVEGAMES) {
+            askForTransfer();
+            return true;
+        }
         if (command != HOLD) {
             return super.onUnhandledMessage(command, param);
         }
@@ -81,6 +96,71 @@ public class GameActivity extends SDLActivity {
         View view = getWindow().getDecorView();
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         return true;
+    }
+
+    private void askForTransfer() {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(R.string.saves_title)
+                .setItems(new CharSequence[] {getText(R.string.saves_export), getText(R.string.saves_import)},
+                        (dialog, which) -> openTransfer(which == 0))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void openTransfer(boolean export) {
+        if (export && !SaveTransfer.any(this)) {
+            say(getString(R.string.saves_none));
+            return;
+        }
+        Intent intent = new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        if (export) {
+            intent.setType("application/zip");
+            intent.putExtra(Intent.EXTRA_TITLE, "Open1602 " + LocalDate.now() + ".zip");
+        } else {
+            intent.setType("*/*");  // no app knows the savegames' type
+        }
+        try {
+            startActivityForResult(intent, export ? REQUEST_EXPORT : REQUEST_IMPORT);
+        } catch (ActivityNotFoundException e) {
+            say(getString(R.string.saves_error_picker));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request != REQUEST_EXPORT && request != REQUEST_IMPORT) {
+            super.onActivityResult(request, result, data);
+            return;
+        }
+        if (result != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        Uri file = data.getData();
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            String text;
+            try {
+                if (request == REQUEST_EXPORT) {
+                    SaveTransfer.exportTo(app, file);
+                    text = app.getString(R.string.saves_exported);
+                } else {
+                    // The engine tells what became of them.
+                    text = SaveTransfer.importFrom(app, file) ? null : app.getString(R.string.saves_error_none);
+                }
+            } catch (IOException | RuntimeException e) {
+                // RuntimeException: what the app behind the file throws (no permission, a card removed).
+                text = app.getString(R.string.saves_error, String.valueOf(e.getMessage()));
+            }
+            if (text != null) {
+                String message = text;
+                runOnUiThread(() -> say(message));
+            }
+        }, "savegames").start();
+    }
+
+    private void say(String text) {
+        Toast.makeText(getApplicationContext(), text, Toast.LENGTH_LONG).show();
     }
 
     @Override

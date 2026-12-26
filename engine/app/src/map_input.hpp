@@ -511,8 +511,9 @@ private:
     std::optional<Grab> m_grab;
     /// The tick built a single building: the next one waits beside it, where it can be built.
     void propose_next(const BuildTool::Spot& placed, const std::vector<BuildTool::Spot>& spots);
-    std::optional<BuildTool::Spot> m_row;  ///< the building the tick built last
-    bool m_proposed = false;               ///< the held one was put there by propose_next(), not by the player
+    std::optional<BuildTool::Spot> m_line_end;  ///< where the finger that drags a road was on its island last
+    std::optional<BuildTool::Spot> m_row;       ///< the building the tick built last
+    bool m_proposed = false;                    ///< the held one was put there by propose_next(), not by the player
     std::optional<std::pair<float, float>> m_finger;  ///< where the finger pressing the left button is
     bool m_finger_inside = false;                     ///< it was away from the edges since it was put down
     float m_snap_x = 0.0F;  ///< from the finger to the button its press counts for, until let go

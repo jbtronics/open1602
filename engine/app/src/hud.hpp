@@ -518,6 +518,8 @@ public:
             m_display->turn_page(delta);
         }
     }
+    /// Whether its row "Savegames" of a phone was clicked since the last call.
+    [[nodiscard]] bool take_savegames_request() noexcept { return std::exchange(m_savegames_requested, false); }
     /// Whether the window "Einstellungen" asked for the window of the keys since the last call.
     [[nodiscard]] bool take_keys_request() noexcept { return std::exchange(m_keys_requested, false); }
     /// The window of the keys (keys_menu.hpp) in place of the window "Einstellungen", showing `model`
@@ -913,6 +915,7 @@ private:
     std::unique_ptr<DisplayMenu> m_display;
     DisplayModel m_display_model;
     bool m_display_open = false;
+    bool m_savegames_requested = false;
     bool m_display_changed = false;
     std::optional<DisplayMenu::Item> m_installation_request;
     /// Top left of the window "Einstellungen" on the screen (centred on the map).

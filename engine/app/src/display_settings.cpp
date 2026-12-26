@@ -210,6 +210,18 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     if (key == "vsync") {
         return read_flag(value, s.vsync);
     }
+    if (key == "battery_saver") {
+        if (value == "low") {
+            s.battery_saver = BatterySaver::Low;
+            return true;
+        }
+        bool on = false;
+        if (!read_flag(value, on)) {
+            return false;
+        }
+        s.battery_saver = on ? BatterySaver::On : BatterySaver::Off;
+        return true;
+    }
     if (key == "touch_guide") {
         return read_flag(value, s.touch_guide);
     }
@@ -318,6 +330,9 @@ std::string write_display(const DisplaySettings& s) {
     out += std::string("display.free_zoom = ") + on_off(s.free_zoom) + "\n";
     out += std::string("display.smooth_zoom = ") + on_off(s.smooth_zoom) + "\n";
     out += std::string("display.vsync = ") + on_off(s.vsync) + "\n";
+    if (s.battery_saver != BatterySaver::Low) {
+        out += std::string("display.battery_saver = ") + on_off(s.battery_saver == BatterySaver::On) + "\n";
+    }
     if (s.touch_guide != kHandheld) {
         out += std::string("display.touch_guide = ") + on_off(s.touch_guide) + "\n";
     }

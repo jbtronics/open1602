@@ -38,6 +38,11 @@ inline constexpr std::int32_t kFingerScale = -1;
 /// What of the side panel is on the screen then, design units: all of it below the minimap.
 inline constexpr double kFingerPanelH = 585.0;
 
+/// DisplaySettings::battery_saver; Low: while the battery is low and not charging.
+enum class BatterySaver : std::uint8_t { Off, Low, On };
+inline constexpr std::uint32_t kBatterySaverFps = 30;
+inline constexpr int kBatteryLowPercent = 20;
+
 struct DisplaySettings {
     bool fullscreen = kHandheld;  ///< the whole screen at the desktop's resolution (no mode change)
     /// The window's size in window coordinates when it was last left; 0: the default (1280 x 800).
@@ -53,6 +58,8 @@ struct DisplaySettings {
     /// off: straight with uneven pixels (cheapest).
     bool smooth_zoom = true;
     bool vsync = true;  ///< frames wait for the screen
+    /// Phones only: kBatterySaverFps frames a second.
+    BatterySaver battery_saver = BatterySaver::Low;
     /// The sprites in the game's palette as textures of one byte per pixel, where the renderer has
     /// them: a quarter of the video memory, for a computer with little of it.
     bool indexed_textures = kHandheld;

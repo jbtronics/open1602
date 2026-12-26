@@ -23,6 +23,7 @@
 #include "catchment_view.hpp"
 #include "command_sink.hpp"
 #include "event_presenter.hpp"
+#include "frame_pacer.hpp"
 #include "game_folder_dialog.hpp"
 #include "game_sound.hpp"
 #include "game_state.hpp"
@@ -226,6 +227,13 @@ private:
     void leave_game();
     /// Names a slot whose file was just written: slots.cfg, the panel and the menu.
     void remember_slot(std::size_t slot, std::string name, std::uint8_t humans);
+    /// m_slots changed: slots.cfg, the panel and the menu.
+    void slots_changed();
+    /// Phones: asks for the system's dialogs to export and import savegames when the settings want
+    /// them, and takes in what they brought (SaveTransfer.java puts it into the folder "incoming").
+    void transfer_saves();
+    /// Phones: waits after a frame while the battery is spared (DisplaySettings::battery_saver).
+    void spare_battery();
     /// Human players in the game now (the savegame list shows them).
     [[nodiscard]] std::uint8_t human_players() const;
     /// Keeps the game as lastgame when DisplaySettings::autosave_minutes of game time have passed
@@ -935,6 +943,10 @@ private:
         std::chrono::steady_clock::time_point started;
     };
     std::optional<AutosaveJob> m_autosave_job;
+    std::uint64_t m_incoming_checked = 0;  ///< transfer_saves(): when it looked last (ms)
+    FramePacer m_frame_pacer;
+    bool m_battery_low = false;
+    std::uint64_t m_battery_checked = 0;  ///< spare_battery(): when it asked last (ms), 0: never
     bool m_debug_title = annokit::core::environment_variable("O1602_DEBUG_TITLE").has_value();
     ViewerOptions m_options;
     std::unique_ptr<GameState> m_state;  ///< the running game (after m_buildings, m_figures, m_options)

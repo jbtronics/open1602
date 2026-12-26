@@ -168,3 +168,14 @@ TEST_CASE("drag path: a road crosses a river only straight, where a bridge can s
     REQUIRE(over.size() == 5);
     CHECK((over[2] == sim::DragStep{1, 0, 0}));
 }
+
+TEST_CASE("drag path: for a finger it ends as near to an unreachable cursor as it gets") {
+    const Land pocket(".....#...\n.....#...\n.....#...\n");
+    const auto drag = [&](sim::TilePos from, sim::TilePos to) {
+        return sim::drag_path(pocket.world, pocket.buildings, 0, sim::DragLine::Road, from, to, 2, true);
+    };
+    CHECK((drag({1, 1}, {7, 1}) == Path{{1, 1, 0}, {2, 1, 0}, {3, 1, 0}, {4, 1, 0}}));
+    CHECK((drag({3, 1}, {5, 1}) == Path{{3, 1, 0}, {4, 1, 0}}));   // the obstacle itself
+    CHECK((drag({4, 1}, {7, 1}) == Path{{4, 1, 2}}));              // no nearer than its start
+    CHECK((drag({1, 1}, {3, 1}) == pocket.drag({1, 1}, {3, 1})));  // reached: the same path
+}

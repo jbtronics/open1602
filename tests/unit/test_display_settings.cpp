@@ -10,6 +10,7 @@
 #include "autosave.hpp"
 #include "display_menu.hpp"
 #include "display_settings.hpp"
+#include "frame_pacer.hpp"
 
 #include "o1602/ui/localization.hpp"
 
@@ -622,4 +623,51 @@ TEST_CASE("display menu: the introduction for fingers stands in the window's pla
     app::DisplaySettings s;
     CHECK(app::read_display_line(s, "touch_guide", "on"));
     CHECK(s.touch_guide);
+}
+
+TEST_CASE("display menu: a phone's rows for the battery and the savegames") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    using Item = Menu::Item;
+    Menu menu;
+    menu.set_scale(1.0);
+    app::DisplayModel model;
+    const auto click = [&](Item item) {
+        const std::int32_t y = Menu::kRowY + Menu::row_of(item) * Menu::kRowH + 12;
+        (void)menu.mouse(Menu::kValueX + 20, y, true, model);
+        return menu.mouse(Menu::kValueX + 20, y, false, model);
+    };
+    model.handheld = false;
+    model.folder_fixed = true;
+    CHECK(click(Item::BatterySaver) == Menu::Result::None);
+    model.handheld = true;
+    CHECK(model.settings.battery_saver == app::BatterySaver::Low);
+    CHECK(click(Item::BatterySaver) == Menu::Result::Changed);
+    CHECK(model.settings.battery_saver == app::BatterySaver::On);
+    CHECK(Menu::choose_previous(model, Item::BatterySaver));
+    CHECK(model.settings.battery_saver == app::BatterySaver::Low);
+    CHECK(Menu::choose_previous(model, Item::BatterySaver));
+    CHECK(model.settings.battery_saver == app::BatterySaver::Off);
+    menu.set_page(Menu::Page::Game);
+    CHECK(click(Item::GameFolder) == Menu::Result::Savegames);
+
+    app::DisplaySettings s;
+    CHECK(app::read_display_line(s, "battery_saver", "on"));
+    CHECK(s.battery_saver == app::BatterySaver::On);
+    CHECK(app::read_display_line(s, "battery_saver", "off"));
+    CHECK(s.battery_saver == app::BatterySaver::Off);
+    CHECK(app::read_display_line(s, "battery_saver", "low"));
+    CHECK(s.battery_saver == app::BatterySaver::Low);
+    CHECK(!app::read_display_line(s, "battery_saver", "maybe"));
+}
+
+TEST_CASE("frame pacer: a fixed beat that a slow frame starts anew") {
+    constexpr std::uint64_t kMs = 1'000'000;
+    app::FramePacer pacer;
+    CHECK(pacer.wait_ns(1000 * kMs, 0) == 0);
+    CHECK(pacer.wait_ns(1000 * kMs, 50) == 0);  // the beat begins
+    CHECK(pacer.wait_ns(1005 * kMs, 50) == 15 * kMs);
+    CHECK(pacer.wait_ns(1022 * kMs, 50) == 18 * kMs);  // woken late: the next comes sooner
+    CHECK(pacer.wait_ns(1100 * kMs, 50) == 0);
+    CHECK(pacer.wait_ns(1110 * kMs, 50) == 10 * kMs);
 }

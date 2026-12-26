@@ -42,10 +42,11 @@ struct DragStep {
 /// Steps of the original's drag path from `from` to `to` on an island, start and cursor included.
 /// The tile under the cursor repeats the rotation of the last step; a click (from == to), a cursor
 /// outside the reach of the search or on a tile the line cannot take give one step on the cursor
-/// with `rotation` (the rotation the player chose).
+/// with `rotation` (the rotation the player chose). With `nearest` (Open1602, for fingers) the path
+/// then ends on the tile it reaches that lies closest to the cursor, such as at the city's border.
 [[nodiscard]] std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable& buildings,
                                               std::uint16_t island, DragLine line, TilePos from, TilePos to,
-                                              std::uint8_t rotation);
+                                              std::uint8_t rotation, bool nearest = false);
 
 /// Whether a tile with this building may be part of a dragged line.
 /// `gate_centre`: the tile is the middle tile of a gate (roads pass gates only there).
