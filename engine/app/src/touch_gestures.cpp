@@ -42,6 +42,7 @@ std::vector<TouchOutput> TouchGestures::down(std::uint64_t finger, double x, dou
             m_start_x = x;
             m_start_y = y;
             m_start_ms = now_ms;
+            m_held = false;
             out.push_back({.kind = Kind::Move, .x = x, .y = y});
             break;
         case State::Pending:
@@ -81,7 +82,7 @@ std::vector<TouchOutput> TouchGestures::move(std::uint64_t finger, double x, dou
                 break;
             }
             m_tapped = false;
-            if (m_target == TouchTarget::Map && now_ms - m_start_ms < kHoldMs) {
+            if (m_target == TouchTarget::Map && !m_held && now_ms - m_start_ms < kHoldMs) {
                 m_state = State::Pan;
                 out.push_back({.kind = Kind::PanBegin, .x = m_start_x, .y = m_start_y});
                 out.push_back({.kind = Kind::PanMove, .x = x, .y = y, .dx = x - m_start_x, .dy = y - m_start_y});
@@ -139,7 +140,7 @@ std::vector<TouchOutput> TouchGestures::up(std::uint64_t finger, double x, doubl
         f->down = false;
         switch (m_state) {
             case State::Pending: {
-                const bool held = now_ms - m_start_ms >= kHoldMs;
+                const bool held = m_held || now_ms - m_start_ms >= kHoldMs;
                 if (held && m_target != TouchTarget::Window) {
                     m_tapped = false;
                     out.push_back({.kind = Kind::RightClick, .x = m_start_x, .y = m_start_y});
@@ -192,6 +193,10 @@ std::vector<TouchOutput> TouchGestures::frame(std::uint64_t now_ms) {
     if (m_state == State::Pending && m_target == TouchTarget::Window && now_ms - m_start_ms >= kSecondFingerMs) {
         m_tapped = false;
         press_left(out, 1);
+    } else if (m_state == State::Pending && m_target != TouchTarget::Window && !m_held &&
+               now_ms - m_start_ms >= kHoldMs) {
+        m_held = true;
+        out.push_back({.kind = Kind::Hold, .x = m_start_x, .y = m_start_y});
     }
     return out;
 }

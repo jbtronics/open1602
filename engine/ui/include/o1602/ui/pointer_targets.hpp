@@ -29,6 +29,14 @@ void cover_pointer_targets(const Rect& rect) noexcept;
 [[nodiscard]] std::optional<Rect> pointer_target_at(std::int32_t x, std::int32_t y,
                                                     const std::vector<Rect>& targets) noexcept;
 
+/// As add_pointer_target(), for a part that is no target but keeps a finger's press to itself: a
+/// button that cannot be pressed now, a slider's track.
+void add_pointer_block(std::int32_t x, std::int32_t y, const Rect& rect);
+/// Where a finger's press at (x, y) counts: there, if it is on a target or a block or none is near;
+/// else the closest place of the nearest target at most `reach` pixels away.
+[[nodiscard]] std::pair<std::int32_t, std::int32_t> snap_to_pointer_target(std::int32_t x, std::int32_t y,
+                                                                           std::int32_t reach) noexcept;
+
 /// A tab of a window, from left to right: a target the controller's shoulder buttons click too.
 struct PointerTab {
     Rect rect;

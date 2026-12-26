@@ -428,4 +428,19 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
   selected a tap where nothing can be selected orders them there.
 - A press on a window waits 70 ms for a second finger, which scrolls: otherwise every scroll would
   begin with a click.
-- Roads are built with two taps or a drag (`click_roads_on`), as with a controller.
+- A finger hides what it places and is easily put wrong, and building costs money at once. So with a
+  finger the tools that build, demolish or move only leave their preview on the map
+  (`BuildTool::hold()`); the tick on the map gives the order. A finger takes the preview along from
+  anywhere near it, by as many tiles as the finger goes; one building dragged out for the first time is
+  shown a little above the finger. A mouse or a controller builds at once, as before.
+- Roads are built with a drag or two taps and that button.
+- What a mouse has keys for stands on the map as buttons (`app::TouchBar`, `touch_bar.hpp`), as large as
+  a fingertip whatever the interface's scale: always pause, speed and menu, and those of the
+  situation. They are pictures (`data/icons/touch`), since words would cover the map and differ in
+  length by language; a button shows its name while a finger is on it. They show while a finger was used last. "Queue" is a Shift that stays down until it is
+  tapped again or nothing is selected.
+- The original's buttons are smaller than a fingertip. A press beside one counts for the nearest within
+  12 density-independent pixels (`ui::snap_to_pointer_target`), but never one on a button that cannot
+  be pressed, on a slider's track or on the minimap.
+- A held finger shows a ring and gives the phone's long-press buzz, so that the player knows when to let
+  go or to draw the rectangle.

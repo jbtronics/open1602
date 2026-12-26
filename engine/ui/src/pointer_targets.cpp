@@ -2,6 +2,7 @@
 #include "o1602/ui/pointer_targets.hpp"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace o1602::ui {
 
@@ -13,6 +14,7 @@ struct Targets {
     std::int32_t screen_y = 0;
     std::vector<Rect> rects;
     std::vector<PointerTab> tabs;
+    std::vector<Rect> blocks;
     Rect covered;
 };
 
@@ -40,6 +42,7 @@ void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcep
     t.screen_y = screen_y;
     t.rects.clear();
     t.tabs.clear();
+    t.blocks.clear();
     t.covered = Rect{};
 }
 
@@ -65,6 +68,41 @@ std::optional<Rect> pointer_target_at(std::int32_t x, std::int32_t y, const std:
     for (const Rect& r : targets) {
         if (r.contains(x, y) && (!best || std::int64_t{r.w} * r.h < std::int64_t{best->w} * best->h)) {
             best = r;
+        }
+    }
+    return best;
+}
+
+void add_pointer_block(std::int32_t x, std::int32_t y, const Rect& rect) {
+    Targets& t = targets();
+    const Rect on_screen = to_screen(t, x, y, rect);
+    if (rect.w > 0 && rect.h > 0 && t.blocks.size() < kMostTargets && !hidden(t, on_screen) &&
+        std::ranges::find(t.blocks, on_screen) == t.blocks.end()) {
+        t.blocks.push_back(on_screen);
+    }
+}
+
+std::pair<std::int32_t, std::int32_t> snap_to_pointer_target(std::int32_t x, std::int32_t y,
+                                                             std::int32_t reach) noexcept {
+    const Targets& t = targets();
+    const std::pair here{x, y};
+    const auto on = [&](const Rect& r) { return r.contains(x, y); };
+    if (std::ranges::any_of(t.rects, on) || std::ranges::any_of(t.blocks, on)) {
+        return here;
+    }
+    std::pair best = here;
+    std::int64_t least = std::int64_t{reach} * reach;
+    for (const Rect& r : t.rects) {
+        // A pixel inside the edge: the widgets round their places to units of their own.
+        const std::int32_t in_x = r.w > 2 ? 1 : 0;
+        const std::int32_t in_y = r.h > 2 ? 1 : 0;
+        const std::int32_t nx = std::clamp(x, r.x + in_x, r.x + r.w - 1 - in_x);
+        const std::int32_t ny = std::clamp(y, r.y + in_y, r.y + r.h - 1 - in_y);
+        const std::int64_t dx = nx - x;
+        const std::int64_t dy = ny - y;
+        if (const std::int64_t away = dx * dx + dy * dy; away <= least) {
+            least = away;
+            best = {nx, ny};
         }
     }
     return best;

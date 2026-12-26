@@ -89,6 +89,26 @@ public:
     bool anchor(const Spot& spot) noexcept;
     /// The start of a road or wall stays after its first click: the next press goes on from it.
     [[nodiscard]] bool anchored() const noexcept { return m_anchored && m_drag_start.has_value(); }
+    /// For fingers (Open1602): what the drag would do stays shown instead of being done when the
+    /// finger is let go at `spot`, until the player confirms it (release() after the order) or drops
+    /// it (release()). True for what builds, demolishes or moves; false (nothing changes) for the
+    /// drags that only pick something up.
+    bool hold(const Spot& spot) noexcept;
+    /// Where the held drag ends: what build_order(), demolish_order() and move_order() are asked with.
+    [[nodiscard]] std::optional<Spot> held() const noexcept { return m_drag_start ? m_held : std::nullopt; }
+    /// A finger takes the held drag again. A house or pier not dragged out is carried whole from now
+    /// on; a road, a field or a row of houses keeps its start and moves its end.
+    void grab_held() noexcept;
+    /// The finger that took it moves it to `spot`.
+    void move_held(const Spot& spot);
+    /// Whether what is held covers the tile (x, y) of its island or ends within `margin` tiles of it.
+    [[nodiscard]] bool held_at(std::uint16_t island, std::int32_t x, std::int32_t y,
+                               std::int32_t margin) const noexcept;
+    /// A held road or wall: a tap anywhere on its island leads it there.
+    [[nodiscard]] bool held_line(std::uint16_t island) const noexcept;
+    /// What a finger drags hangs at it as one piece (a building, a copied layout, the building being
+    /// moved), so that it may be shown beside the finger; else the drag draws from tile to tile.
+    [[nodiscard]] bool carries() const noexcept;
     /// A field or forest being dragged out: its rectangle is shown hatched instead of the crops
     /// or trees (History Edition).
     [[nodiscard]] bool hatched_drag() const noexcept;
@@ -192,6 +212,8 @@ private:
     std::optional<std::uint32_t> m_ship;  ///< the ship that founds, chosen in its window
     std::optional<Spot> m_drag_start;
     bool m_anchored = false;                              ///< m_drag_start stays after its click (anchor())
+    std::optional<Spot> m_held;                           ///< the drag's end while it waits (hold())
+    bool m_carry = false;                                 ///< grab_held(): start and end move together
     std::vector<sim::TilePos> m_stroke;                   ///< the tiles a pier drag went over, in order
     std::optional<sim::TilePos> m_stroke_end;             ///< where the mouse of the drag was last, nullopt after a gap
     std::optional<Layout> m_layout;                       ///< the copy tool's piece in hand

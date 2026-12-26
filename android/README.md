@@ -21,15 +21,23 @@ USB: `game` holds the game's files, `user` the savegames, settings, mods and `op
 
 | Fingers | On the map | On windows and the panel |
 |---|---|---|
-| Tap | select; with units selected, order them there; build | click |
+| Tap | select; with units selected, order them there; with a building tool, place the preview | click; just beside a button counts for it |
 | Double tap | all units of the same kind on screen | |
 | Drag | move the map; with a building tool, draw (a road, a field) | drag (sliders) |
-| Hold, then let go | right click: an order, or put the tool away | |
+| Hold (a ring shows, the phone buzzes), then let go | right click: an order, or put the preview or the tool away | |
 | Hold, then drag | selection rectangle | |
 | Two fingers | move and zoom the map | scroll a list |
 
-Android's back button is Escape: back, out of a tool, deselect. Roads can also be built with two taps,
-one at each end. Controllers, keyboards and mice work as on the computer.
+With a building tool nothing is built until you tap the **green tick**: the building, road or field stays on the
+map as a preview. Drag it to move it (a road, a field or a row of houses moves its end; a tap elsewhere
+leads a road there and puts anything else there), turn it with the **round arrow**, drop it with the **red cross**.
+Demolishing and moving buildings are confirmed the same way.
+
+Buttons on the map stand in for keys: at the lower left pause, speed and menu; at the lower right those
+of the preview, the building tools, or the selected units (attack, stop, patrol, queue orders, deselect).
+A button shows its name while your finger is on it; slide off it to do nothing.
+
+Android's back button is Escape: back, out of a tool, deselect. Controllers, keyboards and mice work as on the computer.
 
 When the app goes into the background, the running game is kept as the last game (unless autosaving
 is off), because Android may end it there.

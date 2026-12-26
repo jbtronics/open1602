@@ -160,3 +160,21 @@ TEST_CASE("touch: a third finger is ignored until all are up") {
     CHECK(t.up(4, 100.0, 100.0, 70).empty());
     CHECK(kinds(t.down(5, 100.0, 100.0, TouchTarget::Map, 80)) == Kinds{Kind::Move});
 }
+
+TEST_CASE("touch: a held finger is told once, and stays held") {
+    TouchGestures t;
+    (void)t.down(1, 100.0, 100.0, TouchTarget::Map, 0);
+    CHECK(t.frame(TouchGestures::kHoldMs - 1).empty());
+    const auto out = t.frame(TouchGestures::kHoldMs);
+    CHECK(kinds(out) == Kinds{Kind::Hold});
+    CHECK(out[0].x == 100.0);
+    CHECK(t.frame(TouchGestures::kHoldMs + 16).empty());
+    CHECK(kinds(t.up(1, 101.0, 100.0, 500)) == Kinds{Kind::RightClick});
+    // The next finger is told again, with a tool in hand as well; on a window nothing is held.
+    (void)t.down(1, 100.0, 100.0, TouchTarget::Draw, 1000);
+    CHECK(kinds(t.frame(1000 + TouchGestures::kHoldMs)) == Kinds{Kind::Hold});
+    (void)t.up(1, 100.0, 100.0, 1500);
+    (void)t.down(1, 100.0, 100.0, TouchTarget::Window, 2000);
+    CHECK(kinds(t.frame(2000 + TouchGestures::kHoldMs)) == Kinds{Kind::LeftDown});
+    CHECK(t.frame(2100 + TouchGestures::kHoldMs).empty());
+}

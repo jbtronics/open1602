@@ -5,7 +5,8 @@
 //
 //   on the map, nothing in hand:  a tap clicks, a drag moves the map
 //   on the map, building:         a tap clicks, a drag draws (a road, a field)
-//   on the map, held still:       let go it is a right click, moved it draws a selection rectangle
+//   on the map, held still:       let go it is a right click, moved it draws a selection rectangle;
+//                                 TouchOutput::Kind::Hold tells once it is held long enough
 //   on a window or the panel:     the left mouse button
 //   two fingers on the map:       move and zoom it
 //   two fingers on a window:      the mouse wheel (its lists scroll)
@@ -39,6 +40,7 @@ struct TouchOutput {
         PanEnd,      ///< the map is let go
         Zoom,        ///< by `amount` notches of the wheel around (x, y); positive is nearer
         Wheel,       ///< the wheel by `amount` notches over (x, y); positive is up
+        Hold,        ///< the finger at (x, y) counts as held from now on (to be shown and felt)
     };
     Kind kind = Kind::Move;
     double x = 0.0;
@@ -69,7 +71,7 @@ public:
                                                 std::uint64_t now_ms);
     [[nodiscard]] std::vector<TouchOutput> move(std::uint64_t finger, double x, double y, std::uint64_t now_ms);
     [[nodiscard]] std::vector<TouchOutput> up(std::uint64_t finger, double x, double y, std::uint64_t now_ms);
-    /// Every frame: a press on a window that waited for a second finger begins.
+    /// Every frame: a press on a window that waited for a second finger begins, one on the map is held.
     [[nodiscard]] std::vector<TouchOutput> frame(std::uint64_t now_ms);
     /// The system took the fingers away (another app, a gesture of its own): nothing stays held.
     [[nodiscard]] std::vector<TouchOutput> cancel();
@@ -103,6 +105,7 @@ private:
     double m_start_x = 0.0;  ///< where the first finger was put down
     double m_start_y = 0.0;
     std::uint64_t m_start_ms = 0;
+    bool m_held = false;    ///< Hold was given: the finger is not let go or moved as a tap any more
     bool m_tapped = false;  ///< the last touch was a tap (the first of a double tap)
     double m_tap_x = 0.0;
     double m_tap_y = 0.0;

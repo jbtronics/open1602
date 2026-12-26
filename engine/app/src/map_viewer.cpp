@@ -1088,6 +1088,9 @@ int MapViewer::run_frames() {
                 } else if (m_hud) {
                     // What the windows of the panel ordered (scuttling and disbanding ask first).
                     m_input->submit_orders(m_hud->take_commands(), false);
+                    for (const TouchBar::Action a : m_hud->take_touch_bar_clicks()) {
+                        m_input->touch_action(a);
+                    }
                     update_blueprint_window();
                     update_template_window();
                     m_hud->set_moving_in_build_menu(m_state->simulation.rules().moving != sim::Moving::Off);
@@ -1823,6 +1826,7 @@ void MapViewer::render() {
         m_veil.follow(&m_state->simulation.vision(), m_local_player);
         m_veil.update(m_state->world, m_clock.elapsed_ms());
         layers.veil = &m_veil;
+        m_plan_possible = false;
         if (m_tool.places()) {
             if (const auto spot = m_input->spot_at_mouse()) {
                 if (const auto order = m_tool.build_order(m_state->world, m_local_player, *spot)) {
@@ -1833,6 +1837,8 @@ void MapViewer::render() {
                         return blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
                                          : sim::plan_build(m_state->world, m_buildings, *order);
                     }();
+                    m_plan_possible =
+                        std::ranges::any_of(plan.items, [](const sim::PlannedBuild& i) { return i.ok(); });
                     m_pending_bill = plan.shown;
                     if (plan.city != sim::MapCell::kNoCity) {
                         m_pending_city.emplace(order->island, plan.city);
@@ -2105,6 +2111,7 @@ void MapViewer::render() {
         if (m_tool.mode() == BuildTool::Mode::Demolish) {
             if (const auto spot = m_input->spot_at_mouse()) {
                 demolish = m_tool.demolish_order(m_local_player, *spot);
+                m_plan_possible = demolish && !sim::plan_demolish(m_state->world, m_buildings, *demolish).empty();
             }
         }
         if (demolish) {
@@ -2330,6 +2337,9 @@ void MapViewer::render() {
         // it shows the sheets while the game goes on (V3). Never in the tutorial.
         m_hud->set_points(m_player_points,
                           (humans() <= 1 || m_session != nullptr) && !m_state->world.game_settings().tutorial);
+        TouchBarModel bar = m_input->touch_bar(m_plan_possible || m_tool.mode() == BuildTool::Mode::Move);
+        bar.shown = m_touch.used();
+        m_hud->set_touch_bar(bar, static_cast<double>(m_window->display_scale()));
         m_hud->draw(m_state->world, m_buildings, m_banners, corners, now, m_player_figures,
                     static_cast<std::uint8_t>(local != nullptr ? std::min<int>(local->banner, 255) : 0));
         if (m_video->in_minimap()) {
@@ -2337,6 +2347,7 @@ void MapViewer::render() {
             m_video->draw_in(m_hud->minimap_area());
         }
     }
+    m_touch.draw(m_window->sdl_window(), m_window->sdl_renderer());
     present();
 }
 

@@ -14,11 +14,12 @@ namespace {
 
 constexpr std::int32_t kBorder = 2;  ///< frame width, design units
 constexpr std::int32_t kPadding = kTextPadding;
-constexpr std::int32_t kBox = 18;       ///< the box of a check box
-constexpr double kFallbackText = 18;    ///< text height without a font
-constexpr std::int32_t kEntryGap = 12;  ///< between an entry's label and its value
-constexpr std::int32_t kKnob = 14;      ///< a slider's knob, wide
-constexpr std::int32_t kTrack = 6;      ///< a slider's track, high
+constexpr std::int32_t kIconMargin = 5;  // between a button's frame and its picture
+constexpr std::int32_t kBox = 18;        ///< the box of a check box
+constexpr double kFallbackText = 18;     ///< text height without a font
+constexpr std::int32_t kEntryGap = 12;   ///< between an entry's label and its value
+constexpr std::int32_t kKnob = 14;       ///< a slider's knob, wide
+constexpr std::int32_t kTrack = 6;       ///< a slider's track, high
 
 Form::Widget make(Form::Widget::Kind kind, Form::Id id, Rect r, std::string text = {}) {
     Form::Widget w;
@@ -235,6 +236,12 @@ void Form::button(Id id, Rect r, std::string text, bool enabled, bool selected) 
     m_widgets.push_back(std::move(w));
 }
 
+void Form::icon_button(Id id, Rect r, std::optional<std::int32_t> sprite, std::string text, bool enabled,
+                       bool selected) {
+    button(id, r, std::move(text), enabled, selected);
+    m_widgets.back().sprite = sprite;
+}
+
 void Form::tab(Id id, Rect r, std::string text, bool selected, bool enabled) {
     button(id, r, std::move(text), enabled, selected);
     m_widgets.back().tab = true;
@@ -349,6 +356,12 @@ std::optional<Form::Id> Form::hit(std::int32_t x, std::int32_t y, MouseButton bu
 
 void Form::add_targets(std::int32_t x, std::int32_t y) const {
     for (const Widget& w : m_widgets) {
+        if (w.id >= 0 && (!w.enabled || w.kind == Widget::Kind::Slider)) {
+            add_pointer_block(
+                x, y,
+                Rect{static_cast<std::int32_t>(w.rect.x * m_scale), static_cast<std::int32_t>(w.rect.y * m_scale),
+                     static_cast<std::int32_t>(w.rect.w * m_scale), static_cast<std::int32_t>(w.rect.h * m_scale)});
+        }
         if (w.id >= 0 && w.enabled) {
             Rect part = w.rect;
             if (w.kind == Widget::Kind::Slider) {
@@ -537,7 +550,19 @@ std::vector<DrawItem> Form::draw(const std::array<const Font*, kFontSlots>& font
                 framed(w.rect, w.on || pressed ? m_style.selected : hover ? m_style.hover : m_style.ground);
                 // On a parchment a button that cannot be pressed is only faded; elsewhere rastered.
                 const bool faded = !w.enabled && m_style.translucent;
-                text(w.rect, w.text, Align::Centre, faded ? m_style.dim : w.on ? m_style.heading : m_style.text);
+                if (w.sprite) {
+                    const Rect in{w.rect.x + kIconMargin, w.rect.y + kIconMargin, w.rect.w - 2 * kIconMargin,
+                                  w.rect.h - 2 * kIconMargin};
+                    DrawItem picture;
+                    picture.x = px(in.x);
+                    picture.y = px(in.y);
+                    picture.w = px(in.x + in.w) - picture.x;
+                    picture.h = px(in.y + in.h) - picture.y;
+                    picture.gfx = *w.sprite;
+                    out.push_back(std::move(picture));
+                } else {
+                    text(w.rect, w.text, Align::Centre, faded ? m_style.dim : w.on ? m_style.heading : m_style.text);
+                }
                 if (!w.enabled && !faded) {
                     raster(w.rect);
                 }

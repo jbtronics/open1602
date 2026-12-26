@@ -241,12 +241,14 @@ bool BuildTool::select_kontor(std::uint32_t ship) noexcept {
 void BuildTool::press(const Spot& spot) {
     m_drag_start = spot;
     m_anchored = false;
+    m_held.reset();
     m_stroke.assign(1, sim::TilePos{spot.x, spot.y});
     m_stroke_end = m_stroke.front();
 }
 
 void BuildTool::release() noexcept {
     m_drag_start.reset();
+    m_held.reset();
     m_stroke.clear();
     ++m_variant_seed;
 }
@@ -281,6 +283,83 @@ bool BuildTool::anchor(const Spot& spot) noexcept {
     }
     m_anchored = true;
     return true;
+}
+
+bool BuildTool::hold(const Spot& spot) noexcept {
+    if (!m_drag_start || !(places() || m_mode == Mode::Demolish || (m_mode == Mode::Move && m_move))) {
+        return false;
+    }
+    m_held = spot;
+    m_anchored = false;
+    m_carry = false;
+    return true;
+}
+
+void BuildTool::grab_held() noexcept {
+    const assets::BuildingType* b = selected();
+    m_carry = held() && m_mode == Mode::Build && b != nullptr && multi_kind(*b) && m_stroke.size() <= 1 &&
+              m_drag_start->island == m_held->island && m_drag_start->x == m_held->x && m_drag_start->y == m_held->y;
+}
+
+void BuildTool::move_held(const Spot& spot) {
+    if (!held()) {
+        return;
+    }
+    if (m_carry) {
+        m_drag_start = spot;
+        m_stroke.assign(1, sim::TilePos{spot.x, spot.y});
+        m_stroke_end = m_stroke.front();
+    } else {
+        drag_to(spot);
+    }
+    m_held = spot;
+}
+
+bool BuildTool::held_at(std::uint16_t island, std::int32_t x, std::int32_t y, std::int32_t margin) const noexcept {
+    const auto end = held();
+    if (!end || end->island != island) {
+        return false;
+    }
+    std::int32_t left = end->x;
+    std::int32_t top = end->y;
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    if (m_mode == Mode::Copy && m_layout) {
+        left -= (m_layout->width - 1) / 2;  // it hangs at the mouse by its middle
+        top -= (m_layout->height - 1) / 2;
+        w = static_cast<std::uint32_t>(std::max(1, m_layout->width));
+        h = static_cast<std::uint32_t>(std::max(1, m_layout->height));
+    } else if (m_mode == Mode::Move && m_move && m_move->type != nullptr) {
+        sim::rotated_size(*m_move->type, m_rotation, w, h);
+        left -= (static_cast<std::int32_t>(w) - 1) / 2;
+        top -= (static_cast<std::int32_t>(h) - 1) / 2;
+    } else if (const assets::BuildingType* b = selected(); m_mode == Mode::Build && b != nullptr) {
+        sim::rotated_size(*b, m_rotation, w, h);
+    }
+    return x >= left - margin && y >= top - margin && x < left + static_cast<std::int32_t>(w) + margin &&
+           y < top + static_cast<std::int32_t>(h) + margin;
+}
+
+bool BuildTool::held_line(std::uint16_t island) const noexcept {
+    const assets::BuildingType* b = selected();
+    return held() && m_mode == Mode::Build && b != nullptr && line_kind(*b) && m_drag_start->island == island;
+}
+
+bool BuildTool::carries() const noexcept {
+    const assets::BuildingType* b = selected();
+    switch (m_mode) {
+        case Mode::Copy:
+            return m_layout.has_value();
+        case Mode::Move:
+            return m_move.has_value();
+        case Mode::Build:
+            return b != nullptr && !line_kind(*b) && !multi_kind(*b) && !area_kind(*b);
+        case Mode::Off:
+        case Mode::Demolish:
+        case Mode::Pipette:
+            break;
+    }
+    return false;
 }
 
 bool BuildTool::multi_drag() const noexcept {

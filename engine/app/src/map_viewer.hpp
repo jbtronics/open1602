@@ -1205,6 +1205,7 @@ private:
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)
     bool m_between_steps = false;                ///< the game is whole: on_background() may keep it
     TouchInput m_touch;                          ///< fingers as the mouse (touch_gestures.hpp)
+    bool m_plan_possible = false;                ///< something of the build preview can be built (this frame)
     std::vector<render::TileMark> m_tile_marks;  ///< red ground under what cannot be built, a dragged field
     render::SpriteTints m_sprite_tints;          ///< the blueprints and the blueprint preview, this frame
     render::SpriteTints m_sprite_checker;        ///< buildings being placed or moved, this frame

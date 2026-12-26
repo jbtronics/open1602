@@ -42,6 +42,7 @@
 #include "selection_panels.hpp"
 #include "side_panels.hpp"
 #include "template_window.hpp"
+#include "touch_bar.hpp"
 #include "tutorial.hpp"
 
 #include "o1602/assets/game_directory.hpp"
@@ -250,6 +251,10 @@ public:
     [[nodiscard]] std::vector<BlueprintWindow::Result> take_blueprint_clicks() {
         return std::exchange(m_blueprint_clicks, {});
     }
+    /// The buttons on the map for fingers (touch_bar.hpp) at `scale`: the viewer fills the model every
+    /// frame and takes what was tapped. They hide behind the windows and the menus.
+    void set_touch_bar(const TouchBarModel& model, double scale);
+    [[nodiscard]] std::vector<TouchBar::Action> take_touch_bar_clicks() { return std::exchange(m_touch_clicks, {}); }
     /// The window of the templates (template_window.hpp), beside the side panel: their list (the
     /// tools' pop-up) or the question for a new template's name (Ctrl+S with a piece in hand). The
     /// viewer fills the model while it is open and takes what was asked.
@@ -910,6 +915,10 @@ private:
     BlueprintModel m_blueprint_model;
     std::vector<BlueprintWindow::Result> m_blueprint_clicks;
     [[nodiscard]] ui::Rect blueprint_rect() const;
+    std::unique_ptr<TouchBar> m_touch_bar;
+    TouchBarModel m_touch_model;
+    std::vector<TouchBar::Action> m_touch_clicks;
+    [[nodiscard]] ui::Rect touch_bar_area() const;
     std::unique_ptr<TemplateWindow> m_templates;
     TemplatesModel m_templates_model;
     std::unique_ptr<EditorPanel> m_editor;

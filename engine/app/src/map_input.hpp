@@ -222,6 +222,11 @@ public:
     /// The left button dragged over the map draws or picks a place there (a building tool, the
     /// editor), so a finger must not move the map instead.
     [[nodiscard]] bool draws_on_map() const noexcept;
+    /// What the buttons for fingers show now (touch_bar.hpp), `shown` left to the caller;
+    /// `can_confirm`: something of what is held can be done there.
+    [[nodiscard]] TouchBarModel touch_bar(bool can_confirm) const;
+    /// One of them was tapped.
+    void touch_action(TouchBar::Action action);
     /// Where the game is for the keys now (building, units selected, the editor or else).
     [[nodiscard]] ui::KeyContext key_context() const;
     [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }
@@ -406,6 +411,19 @@ private:
     /// An order of the selection to a world position (the minimap).
     void order_to_tile(double tx, double ty, bool queue);
     /// Escape or the right button (original mouse): out of a pick, back a page, deselect.
+    /// An event in place: a finger's press beside a button already counts for it.
+    void dispatch(const SDL_Event& event);
+    /// spot_at_mouse() without what is held: the tile at the pointer.
+    [[nodiscard]] std::optional<BuildTool::Spot> pointed_spot() const;
+    /// The spot of a world tile, nullopt over the sea and where the player has not explored the map.
+    [[nodiscard]] std::optional<BuildTool::Spot> spot_of(render::TilePos tile) const;
+    [[nodiscard]] std::optional<render::TilePos> tool_tile_at_mouse() const;
+    /// A finger pressed on the map with something held: true if it takes that along (m_grab), false
+    /// if it begins anew there.
+    bool grab_held();
+    /// Gives the order for what the tool shows at `spot` (the button let go, or confirmed).
+    void finish_tool(const BuildTool::Spot& spot);
+    [[nodiscard]] bool queues() const noexcept;
     /// Escape: the last thing begun is undone; false if there was nothing to undo.
     bool cancel_action();
     /// The orders as submit_orders() gives them, `ask` first if they cannot be taken back.
@@ -472,6 +490,16 @@ private:
     [[nodiscard]] std::uint32_t speed_base();
     float m_wheel_rest = 0.0F;  ///< wheel notches begun (touchpads) the goods window did not scroll yet
     bool m_text_input = false;  ///< the platform's text input is on (a name is typed)
+    /// The finger that carries what is held: where it took it, and where that was then.
+    struct Grab {
+        render::TilePos finger;
+        render::TilePos held;
+    };
+    std::optional<Grab> m_grab;
+    float m_snap_x = 0.0F;  ///< from the finger to the button its press counts for, until let go
+    float m_snap_y = 0.0F;
+    bool m_finger_up = false;  ///< the pointer is a finger that is not on the map now: nothing hangs at it
+    bool m_queue = false;      ///< orders are added to those before, as with Shift (the button for fingers)
 };
 
 }  // namespace o1602::app

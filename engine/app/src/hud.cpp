@@ -325,6 +325,7 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
         m_question_form.set_style(style);
         m_chat = std::make_unique<ChatWindow>(style);
         m_blueprint = std::make_unique<BlueprintWindow>(style);
+        m_touch_bar = std::make_unique<TouchBar>(style);
         m_templates = std::make_unique<TemplateWindow>(style);
         m_editor = std::make_unique<EditorPanel>(style);
         m_chrome = std::make_unique<EditorChrome>(style);
@@ -1191,8 +1192,9 @@ bool Hud::covers(std::int32_t x, std::int32_t y) const noexcept {
     }
     return m_menu_active || m_question.has_value() || m_display_open || m_goods_open || m_relations_open ||
            (chat_open() && chat_rect().contains(x, y)) || (m_blueprint_at && blueprint_rect().contains(x, y)) ||
-           (templates_open() && templates_rect().contains(x, y)) || m_regions.side_panel.contains(x, y) ||
-           m_regions.status_bar.contains(x, y) ||
+           (templates_open() && templates_rect().contains(x, y)) ||
+           (m_touch_bar && m_touch_bar->covers(x - touch_bar_area().x, y - touch_bar_area().y)) ||
+           m_regions.side_panel.contains(x, y) || m_regions.status_bar.contains(x, y) ||
            (m_options_model.mission_window && m_tutor && m_regions.tutor.contains(x, y));
 }
 
@@ -1521,7 +1523,28 @@ ui::Rect Hud::chat_rect() const {
     const auto h = static_cast<std::int32_t>((m_chat ? m_chat->height(m_chat_model) : 0) * s);
     const auto gap = static_cast<std::int32_t>(8 * s);
     const ui::Rect& v = m_regions.game_view;
-    return {v.x + gap, std::max(v.y, v.y + v.h - h - gap), w, h};
+    // Above the buttons for fingers.
+    const std::int32_t bar = m_touch_bar ? m_touch_bar->height() : 0;
+    return {v.x + gap, std::max(v.y, v.y + v.h - h - gap - bar), w, h};
+}
+
+ui::Rect Hud::touch_bar_area() const {
+    ui::Rect area = m_regions.game_view;
+    if (m_options_model.mission_window && m_tutor) {
+        area.h = std::max(0, std::min(area.h, m_regions.tutor.y - area.y));  // the mission's window lies below
+    }
+    return area;
+}
+
+void Hud::set_touch_bar(const TouchBarModel& model, double scale) {
+    m_touch_model = model;
+    m_touch_model.shown = model.shown && !m_editing && !m_menu_active && !m_end_active && !modal() &&
+                          !keyboard_shown() && !m_quick.is_open() && !(m_build && m_build->popup_floating());
+    if (m_touch_bar) {
+        // As large as a fingertip, but never so large that the wider group leaves the map.
+        const ui::Rect area = touch_bar_area();
+        m_touch_bar->set_scale(std::clamp(scale, m_regions.scale, std::max(m_regions.scale, area.w / 400.0)));
+    }
 }
 
 ui::Rect Hud::blueprint_rect() const {
@@ -2119,6 +2142,16 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
                 case RelationsWindow::Result::None:
                     break;
             }
+            return std::nullopt;
+        }
+    }
+    if (m_touch_bar && m_touch_model.shown && button == ui::MouseButton::Left) {
+        // The buttons for fingers take the taps on them; the map between them stays usable.
+        const ui::Rect r = touch_bar_area();
+        if (const auto tapped = m_touch_bar->mouse(x - r.x, y - r.y, down)) {
+            m_touch_clicks.push_back(*tapped);
+        }
+        if (m_touch_bar->covers(x - r.x, y - r.y)) {
             return std::nullopt;
         }
     }
@@ -2999,6 +3032,11 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     m_leist.set_text(kStatusLine, status);
     m_renderer->draw(m_leist.draw(m_renderer->fonts(s)), m_regions.status_bar.x, m_regions.status_bar.y, s);
     draw_bubbles();
+    if (m_touch_bar) {
+        const ui::Rect r = touch_bar_area();
+        m_renderer->draw(m_touch_bar->draw(m_touch_model, r.w, r.h, m_renderer->fonts(m_touch_bar->scale())), r.x, r.y,
+                         m_touch_bar->scale());
+    }
     if (m_chat && m_chat_model.available) {
         if (m_chat->is_open()) {
             const ui::Rect r = chat_rect();
@@ -3009,7 +3047,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
             const ui::Rect& v = m_regions.game_view;
             const auto gap = static_cast<std::int32_t>(8 * m_chat->scale());
             m_renderer->draw(m_chat->draw_recent(m_multiplayer_model.chat, now_ms, m_renderer->fonts(m_chat->scale())),
-                             v.x + gap, v.y + v.h - gap, m_chat->scale());
+                             v.x + gap, v.y + v.h - gap - (m_touch_bar ? m_touch_bar->height() : 0), m_chat->scale());
         }
     }
     if (m_blueprint_at && m_blueprint && m_blueprint_model.valid) {

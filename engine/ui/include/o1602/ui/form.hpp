@@ -111,6 +111,10 @@ public:
     void paragraph(Rect r, std::string text, Tone tone = Tone::Normal, std::int32_t line = 22,
                    std::string fallback = {});
     void button(Id id, Rect r, std::string text, bool enabled = true, bool selected = false);
+    /// A button with a picture (a sprite number, ui::package_icon_sprite()) instead of its text, fitted
+    /// into it; without one it shows the text.
+    void icon_button(Id id, Rect r, std::optional<std::int32_t> sprite, std::string text, bool enabled = true,
+                     bool selected = false);
     /// A tab of the window, `selected` while its page is shown: a button that a controller's shoulder
     /// buttons reach from anywhere in the window. Laid out from left to right.
     void tab(Id id, Rect r, std::string text, bool selected, bool enabled = true);
@@ -224,9 +228,10 @@ public:
         std::int32_t line = 0;           ///< paragraph: line height
         double position = 0.0;           ///< slider: where the knob is; progress: how far (0..1)
         bool enabled = true;
-        bool on = false;      ///< selected, checked, secret
-        bool cycles = false;  ///< button: the right button chooses the previous value
-        bool tab = false;     ///< button: a tab
+        bool on = false;                                    ///< selected, checked, secret
+        bool cycles = false;                                ///< button: the right button chooses the previous value
+        bool tab = false;                                   ///< button: a tab
+        std::optional<std::int32_t> sprite = std::nullopt;  ///< button: its picture
     };
     [[nodiscard]] const std::vector<Widget>& widgets() const noexcept { return m_widgets; }
 

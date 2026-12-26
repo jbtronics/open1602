@@ -7,8 +7,10 @@
 
 #include <SDL3/SDL.h>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
+#include "display_settings.hpp"
 #include "touch_gestures.hpp"
 
 namespace o1602::app {
@@ -21,16 +23,25 @@ public:
 
     /// A finger's event or the back button: true when it was one.
     bool handle(const SDL_Event& event, MapInput& input, SDL_Window* window);
-    /// Every frame: a press that waited for a second finger begins.
+    /// Every frame: a press that waited for a second finger begins, one held still is felt.
     void frame(MapInput& input, SDL_Window* window);
     /// A finger, not a mouse, was used last.
     [[nodiscard]] bool used() const noexcept { return m_used; }
+    /// Over everything: a ring around a finger that now counts as held.
+    void draw(SDL_Window* window, SDL_Renderer* renderer) const;
 
 private:
     void apply(const std::vector<TouchOutput>& outputs, MapInput& input, SDL_Window* window);
 
     TouchGestures m_gestures;
-    bool m_used = false;
+    bool m_used = kHandheld;  ///< a phone starts with its buttons for fingers
+    /// Where and when a finger last counted as held, window coordinates.
+    struct Hold {
+        double x = 0.0;
+        double y = 0.0;
+        std::uint64_t ms = 0;
+    };
+    std::optional<Hold> m_hold;
 };
 
 }  // namespace o1602::app

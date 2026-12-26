@@ -5,6 +5,8 @@ import android.content.Context;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Process;
+import android.view.HapticFeedbackConstants;
+import android.view.View;
 
 import org.libsdl.app.SDLActivity;
 
@@ -12,6 +14,9 @@ import java.io.File;
 
 /** The game: SDL's activity with the engine (libmain.so). */
 public class GameActivity extends SDLActivity {
+    /** The engine's message that a finger counts as held (kHoldMessage in touch_input.cpp). */
+    private static final int HOLD = 0x8000;
+
     private WifiManager.MulticastLock networkGames;
 
     @Override
@@ -34,6 +39,17 @@ public class GameActivity extends SDLActivity {
             networkGames = wifi.createMulticastLock("open1602");
             networkGames.setReferenceCounted(false);
         }
+    }
+
+    @Override
+    protected boolean onUnhandledMessage(int command, Object param) {
+        if (command != HOLD) {
+            return super.onUnhandledMessage(command, param);
+        }
+        // The short buzz of a long press; the phone's own setting for it applies.
+        View view = getWindow().getDecorView();
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        return true;
     }
 
     @Override

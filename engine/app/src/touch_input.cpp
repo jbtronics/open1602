@@ -2,6 +2,9 @@
 #include "touch_input.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <vector>
 
 #include "gamepad.hpp"
 #include "map_input.hpp"
@@ -12,6 +15,12 @@ namespace {
 
 /// How far a finger may slip and still count as still, at a display scale of 1.
 constexpr double kTouchTolerance = 10.0;
+/// The ring around a held finger, at a display scale of 1: it shows beside a fingertip.
+constexpr double kHoldRadius = 34.0;
+constexpr double kHoldWidth = 3.0;
+constexpr std::uint64_t kHoldRingMs = 450;
+/// GameActivity.HOLD: the phone gives the short buzz of a long press.
+[[maybe_unused]] constexpr Uint32 kHoldMessage = 0x8000;
 
 double density(SDL_Window* window) {
     return std::max(static_cast<double>(SDL_GetWindowPixelDensity(window)), 0.01);
@@ -140,6 +149,12 @@ void TouchInput::apply(const std::vector<TouchOutput>& outputs, MapInput& input,
                 // The middle button drags the map at once and has no click of its own.
                 push(button_event(window, o, SDL_BUTTON_MIDDLE, o.kind == TouchOutput::Kind::PanBegin));
                 break;
+            case TouchOutput::Kind::Hold:
+                m_hold = Hold{o.x, o.y, now_ms()};
+#ifdef SDL_PLATFORM_ANDROID
+                (void)SDL_SendAndroidMessage(kHoldMessage, 0);
+#endif
+                break;
             case TouchOutput::Kind::Zoom: {
                 const double pixels = density(window);
                 input.zoom_at(-o.amount, o.x * pixels, o.y * pixels);
@@ -160,6 +175,40 @@ void TouchInput::apply(const std::vector<TouchOutput>& outputs, MapInput& input,
             }
         }
     }
+}
+
+void TouchInput::draw(SDL_Window* window, SDL_Renderer* renderer) const {
+    const std::uint64_t now = now_ms();
+    if (!m_hold || now - m_hold->ms >= kHoldRingMs) {
+        return;
+    }
+    const double age = static_cast<double>(now - m_hold->ms) / static_cast<double>(kHoldRingMs);
+    const double pixels = density(window);
+    const double scale = std::max(static_cast<double>(SDL_GetWindowDisplayScale(window)), 1.0);
+    const double inner = kHoldRadius * scale * (1.0 + 0.3 * age);
+    const double outer = inner + kHoldWidth * scale;
+    const SDL_FColor gold{0.87F, 0.75F, 0.43F, static_cast<float>(1.0 - age)};
+    constexpr int kSteps = 48;
+    std::array<SDL_Vertex, 2 * (kSteps + 1)> ring{};
+    std::vector<int> corners;
+    corners.reserve(std::size_t{6} * kSteps);
+    for (int i = 0; i <= kSteps; ++i) {
+        const double a = 2.0 * SDL_PI_D * i / kSteps;
+        const auto at = static_cast<std::size_t>(i) * 2;
+        for (const auto& [k, r] : {std::pair{at, inner}, std::pair{at + 1, outer}}) {
+            ring[k].position = {static_cast<float>(m_hold->x * pixels + r * std::cos(a)),
+                                static_cast<float>(m_hold->y * pixels + r * std::sin(a))};
+            ring[k].color = gold;
+        }
+        if (i < kSteps) {
+            for (const int c : {0, 1, 2, 1, 3, 2}) {
+                corners.push_back(2 * i + c);
+            }
+        }
+    }
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    SDL_RenderGeometry(renderer, nullptr, ring.data(), static_cast<int>(ring.size()), corners.data(),
+                       static_cast<int>(corners.size()));
 }
 
 }  // namespace o1602::app

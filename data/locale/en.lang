@@ -651,6 +651,23 @@ blueprint.cost.tools = {1} t tools
 blueprint.cost.wood = {1} t wood
 blueprint.cost.bricks = {1} t bricks
 blueprint.cost.cannons = {1} cannons
+# The buttons on the map for fingers (touchscreens): names shown while a finger is on one
+touch.pause = Pause
+touch.resume = Resume
+touch.slower = Slower
+touch.faster = Faster
+touch.menu = Menu
+touch.build = Build
+touch.move = Move
+touch.demolish = Demolish
+touch.rotate = Rotate
+touch.cancel = Cancel
+touch.pick = Pick a building
+touch.attack = Attack
+touch.stop = Stop
+touch.patrol = Patrol
+touch.queue = Queue orders
+touch.deselect = Deselect
 # Why a building cannot be placed
 build.refusal.ok = can be built
 build.refusal.unknown = unknown building
