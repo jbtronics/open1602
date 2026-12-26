@@ -404,7 +404,8 @@ private:
     void map_left_up(double x, double y, std::uint16_t mod, int clicks);
     /// An order of the selection to the screen point (right button; the left one with the
     /// original's mouse); `queue` with Shift, `on_object` with Ctrl (a tree or field is shot down).
-    /// `attack_move`: onto free ground the units go fighting on the way, as with F first.
+    /// `attack_move`: onto free ground the units go fighting on the way, as with F first; a Kontor at
+    /// war is attacked, also one to trade at.
     void map_order(double x, double y, bool queue, bool on_object = false, bool attack_move = false);
     /// The controller's A on a Kontor the only ship selected may trade or exchange goods at: opens that
     /// there, or sends the ship. False if it is something else.

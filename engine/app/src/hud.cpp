@@ -875,6 +875,7 @@ std::optional<Hud::Action> Hud::build_tool_action() {
 void Hud::found_kontor(std::uint32_t ship, std::uint32_t kontor) {
     m_ctrl.set_selected(m_mode, false);
     m_mode = kModeBuild;
+    m_exchange = false;
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
         m_build->close_popup();
@@ -1118,6 +1119,7 @@ std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
         m_options->opened();
     }
     m_mode = mode;
+    m_exchange = false;  // the controller leaves the page with it
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
         m_build->close_popup();
