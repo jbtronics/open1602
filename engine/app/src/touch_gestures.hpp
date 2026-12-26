@@ -74,7 +74,7 @@ public:
     /// Notches of the wheel for two fingers twice as far apart (a zoom level, MapViewer::zoom_by).
     static constexpr double kZoomPerDoubling = 4.0;
     /// Two fingers scroll a list by a notch each time they moved this many tolerances.
-    static constexpr double kWheelStep = 3.0;
+    static constexpr double kWheelStep = 1.5;
 
     /// How far a finger may slip and still count as still.
     void set_tolerance(double tolerance) noexcept { m_tolerance = tolerance; }

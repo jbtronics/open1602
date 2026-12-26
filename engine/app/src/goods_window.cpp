@@ -142,12 +142,12 @@ std::int32_t GoodsWindow::ware_icon(const sim::World& world, std::uint8_t ware) 
     return ui::ware_sprite(m_ware_icon, world.goods(), ware);
 }
 
-void GoodsWindow::wheel(std::int32_t notches) noexcept {
+void GoodsWindow::wheel(std::int32_t notches, std::size_t rows) noexcept {
     if (m_detail) {
         return;
     }
     const std::size_t last = m_row_count > m_visible_rows ? m_row_count - m_visible_rows : 0;
-    const auto step = static_cast<std::size_t>(std::abs(notches)) * 3;
+    const auto step = static_cast<std::size_t>(std::abs(notches)) * rows;
     m_scroll = notches > 0 ? (m_scroll > step ? m_scroll - step : 0) : std::min(last, m_scroll + step);
 }
 

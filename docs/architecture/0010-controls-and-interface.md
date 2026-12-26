@@ -436,6 +436,10 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
   panel is then higher than the screen: it starts below the minimap and is dragged to it. Windows over
   the map take the same scale as far as they fit it. A button on the map puts the panel away; building,
   the settings and a selected building bring it back.
+- In a tutorial the whole panel is on the screen instead, as its arrows point at all parts of it.
+- The phone's keyboard covers most of the screen. The text being typed is marked where it is drawn
+  (`ui::DrawItem::typed`), and the keyboard opens once its place is known (`ui::typed_text`,
+  `SDL_SetTextInputArea`), so that Android moves the picture up to it.
 - Buttons that go through values show an arrow at each end while fingers are used
   (`ui::set_steppers`), as the previous value otherwise takes a right click.
 - The map goes on under a camera cutout; the panel, the figures at the top and the buttons on the map

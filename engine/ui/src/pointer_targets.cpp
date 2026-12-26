@@ -16,6 +16,7 @@ struct Targets {
     std::vector<PointerTab> tabs;
     std::vector<Rect> blocks;
     std::vector<Rect> drags;
+    std::optional<Rect> typed;  ///< not of the mouse: drawn
     Rect covered;
 };
 
@@ -82,6 +83,18 @@ void add_pointer_block(std::int32_t x, std::int32_t y, const Rect& rect) {
         std::ranges::find(t.blocks, on_screen) == t.blocks.end()) {
         t.blocks.push_back(on_screen);
     }
+}
+
+void note_typed_text(const Rect& rect) noexcept {
+    targets().typed = rect;
+}
+
+void forget_typed_text() noexcept {
+    targets().typed.reset();
+}
+
+std::optional<Rect> typed_text() noexcept {
+    return targets().typed;
 }
 
 void add_pointer_drag(std::int32_t x, std::int32_t y, const Rect& rect) {

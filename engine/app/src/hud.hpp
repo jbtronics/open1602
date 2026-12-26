@@ -486,9 +486,9 @@ public:
     /// and never the map. False if nothing took it.
     bool panel_wheel(std::int32_t x, std::int32_t y, std::int32_t notches);
     /// The mouse wheel over the map while the window "Warenbilanz" is open: its table scrolls.
-    void goods_wheel(std::int32_t notches) noexcept {
+    void goods_wheel(std::int32_t notches, std::size_t rows) noexcept {
         if (m_goods_open) {
-            m_goods->wheel(notches);
+            m_goods->wheel(notches, rows);
         }
     }
     /// The window "Einstellungen" (display_menu.hpp) showing `model`: over the map, or over the main menu

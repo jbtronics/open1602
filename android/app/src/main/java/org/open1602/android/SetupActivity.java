@@ -29,6 +29,12 @@ public class SetupActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (!isTaskRoot() && Intent.ACTION_MAIN.equals(getIntent().getAction())) {
+            // The app's icon while the game runs: when the installer started the app, Android puts a
+            // second start above the game instead of showing it.
+            finish();
+            return;
+        }
         boolean installed = GameFiles.installed(this);
         if (installed && !ACTION_GAME_FILES.equals(getIntent().getAction())) {
             startGame();

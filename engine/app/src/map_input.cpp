@@ -935,7 +935,7 @@ void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
             return;
         }
         if (m_hud->goods_open()) {
-            m_hud->goods_wheel(notches);
+            m_hud->goods_wheel(notches, 3);
         } else {
             (void)m_hud->panel_wheel(mx, my, notches);
         }
@@ -2032,7 +2032,8 @@ void MapInput::dispatch(const SDL_Event& event) {
                 m_wheel_rest += y;
                 const auto notches = static_cast<std::int32_t>(m_wheel_rest);
                 m_wheel_rest -= static_cast<float>(notches);
-                m_hud->goods_wheel(notches);
+                // A list keeps to the finger; the wheel goes further.
+                m_hud->goods_wheel(notches, event.wheel.which == SDL_TOUCH_MOUSEID ? 1 : 3);
                 break;
             }
             if (m_hud && m_hud->relations_open()) {
@@ -2086,6 +2087,25 @@ void MapInput::dispatch(const SDL_Event& event) {
     }
 }
 
+void MapInput::place_screen_keyboard() {
+    const std::optional<ui::Rect> at = ui::typed_text();
+    const bool moved = at && (!m_keyboard_at || std::abs(at->y - m_keyboard_at->y) > at->h / 2);
+    const bool late = m_keyboard_wait > 0 && --m_keyboard_wait == 0;
+    if (!moved && !late) {
+        return;
+    }
+    m_keyboard_wait = 0;
+    m_keyboard_at = at;
+    if (at) {
+        const double pixels = std::max(static_cast<double>(SDL_GetWindowPixelDensity(m_window.sdl_window())), 0.1);
+        const auto units = [pixels](std::int32_t p) { return static_cast<int>(p / pixels); };
+        // With some room below it.
+        const SDL_Rect area{units(at->x), units(at->y), std::max(1, units(at->w)), std::max(1, units(2 * at->h))};
+        SDL_SetTextInputArea(m_window.sdl_window(), &area, 0);
+    }
+    SDL_StartTextInput(m_window.sdl_window());
+}
+
 void MapInput::sync_text_input() {
     // SDL sends no text (SDL_EVENT_TEXT_INPUT) without it.
     const bool typing = m_hud && m_hud->typing();
@@ -2093,6 +2113,9 @@ void MapInput::sync_text_input() {
         m_hud->show_keyboard(!SDL_HasScreenKeyboardSupport());
     }
     if (typing == m_text_input) {
+        if (typing && SDL_HasScreenKeyboardSupport()) {
+            place_screen_keyboard();
+        }
         return;
     }
     m_pad_click = false;
@@ -2102,8 +2125,16 @@ void MapInput::sync_text_input() {
         if (m_hud) {
             m_hud->show_keyboard(m_pad_used && !SDL_HasScreenKeyboardSupport());
         }
+        if (SDL_HasScreenKeyboardSupport()) {
+            constexpr std::int32_t kMostFrames = 10;
+            ui::forget_typed_text();
+            m_keyboard_at.reset();
+            m_keyboard_wait = kMostFrames;
+            return;
+        }
         SDL_StartTextInput(m_window.sdl_window());
     } else {
+        m_keyboard_wait = 0;
         SDL_StopTextInput(m_window.sdl_window());
     }
 }

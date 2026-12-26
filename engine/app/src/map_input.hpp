@@ -264,6 +264,9 @@ public:
     /// Every frame, in the menu as in the game: the platform's text input runs exactly while a
     /// name is typed.
     void sync_text_input();
+    /// Opens the phone's keyboard once the text being typed has shown where it is, so that Android can
+    /// move it above the keyboard; again when another one is typed.
+    void place_screen_keyboard();
     /// Every frame of the game: a window changed the selection (filters, formations), or units
     /// died, sank or changed hands: the windows follow.
     void follow_selection();
@@ -493,8 +496,10 @@ private:
     std::uint64_t m_asked_speed_ms = 0;
     /// The speed a press of + or - goes on from: the one asked for a moment ago, else the game's.
     [[nodiscard]] std::uint32_t speed_base();
-    float m_wheel_rest = 0.0F;  ///< wheel notches begun (touchpads) the goods window did not scroll yet
-    bool m_text_input = false;  ///< the platform's text input is on (a name is typed)
+    float m_wheel_rest = 0.0F;              ///< wheel notches begun (touchpads) the goods window did not scroll yet
+    std::int32_t m_keyboard_wait = 0;       ///< frames until the phone's keyboard opens anyway; 0: not waiting
+    std::optional<ui::Rect> m_keyboard_at;  ///< the text it was opened for
+    bool m_text_input = false;              ///< the platform's text input is on (a name is typed)
     /// The finger that carries what is held: where it took it, and where that was then.
     struct Grab {
         render::TilePos finger;

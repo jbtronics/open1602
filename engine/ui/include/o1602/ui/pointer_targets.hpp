@@ -40,6 +40,12 @@ void add_pointer_drag(std::int32_t x, std::int32_t y, const Rect& rect);
 [[nodiscard]] std::pair<std::int32_t, std::int32_t> snap_to_pointer_target(std::int32_t x, std::int32_t y,
                                                                            std::int32_t reach) noexcept;
 
+/// Where on the screen a text being typed was drawn last, for the keyboard of a phone, which must not
+/// cover it; nothing since forget_typed_text().
+void note_typed_text(const Rect& rect) noexcept;
+void forget_typed_text() noexcept;
+[[nodiscard]] std::optional<Rect> typed_text() noexcept;
+
 /// A tab of a window, from left to right: a target the controller's shoulder buttons click too.
 struct PointerTab {
     Rect rect;

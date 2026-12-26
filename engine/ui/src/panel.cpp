@@ -407,7 +407,9 @@ void Panel::draw_mark(std::vector<DrawItem>& out, DrawItem item, const TextMark&
         out.push_back(ground);
     }
     item.text = shown;
+    item.typed = true;
     out.push_back(item);
+    item.typed = false;
     if (!selected && caret < text.size()) {
         // Inside the text the underscore lies under the letter after the caret.
         item.text = "_";

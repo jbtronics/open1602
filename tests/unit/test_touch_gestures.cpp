@@ -131,7 +131,7 @@ TEST_CASE("touch: two fingers on a window scroll it") {
     CHECK(t.frame(500).empty());                    // no click any more
     const auto out = t.move(1, 100.0, 160.0, 510);  // the middle between them 30 down
     CHECK(kinds(out) == Kinds{Kind::Wheel});
-    CHECK(std::abs(out[0].amount - 1.0) < 1e-9);
+    CHECK(std::abs(out[0].amount - 2.0) < 1e-9);
     CHECK(t.up(1, 100.0, 160.0, 520).empty());
     CHECK(t.up(2, 150.0, 100.0, 530).empty());
 }
@@ -180,14 +180,14 @@ TEST_CASE("touch: a held finger is told once, and stays held") {
 }
 
 TEST_CASE("touch: one finger scrolls a window, a tap still clicks and a rest presses") {
-    TouchGestures t;  // tolerance 10: a notch every 30
+    TouchGestures t;  // tolerance 10: a notch every 15
     (void)t.down(1, 100.0, 100.0, TouchTarget::Scroll, 0);
     CHECK(t.frame(100).empty());
     const auto begin = t.move(1, 100.0, 70.0, 110);
     CHECK(kinds(begin) == Kinds{Kind::Wheel});
-    CHECK(begin[0].amount == -1.0);  // none of the way is lost; the finger goes up, the list too
+    CHECK(begin[0].amount == -2.0);  // none of the way is lost; the finger goes up, the list too
     CHECK(begin[0].y == 100.0);      // over what the finger was put on
-    CHECK(t.move(1, 100.0, 55.0, 150)[0].amount == -0.5);
+    CHECK(t.move(1, 100.0, 55.0, 150)[0].amount == -1.0);
     const auto end = t.up(1, 100.0, 55.0, 155);
     CHECK(kinds(end) == Kinds{Kind::WheelEnd});
     CHECK(end[0].amount < 0.0);  // goes on the same way

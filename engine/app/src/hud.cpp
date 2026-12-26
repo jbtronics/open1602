@@ -76,6 +76,7 @@ constexpr std::int32_t kTutorDesignY = 594;  // top of the window at 1024 x 768
 // BUBBLE.GAD: bubble k is the box kFirstBubble + 10 k, its two lines and its arrow after it.
 constexpr std::int32_t kFirstBubble = 111001;
 constexpr std::int32_t kBubbleParts = 4;
+constexpr std::int32_t kTutorialLabelW = 130;    // the label at its window's X, design units
 constexpr std::uint64_t kTutorialFactsMs = 250;  // chapter 1 searches the town's roads this often
 
 /// What a help bubble is kept beside when the frame is larger than 1024 x 768: the side panel, the
@@ -1117,7 +1118,8 @@ ui::Rect Hud::layout(std::int32_t width, std::int32_t height, double ui_scale) {
         std::min(static_cast<double>(width) / ui::kDesignWidth, static_cast<double>(height) / ui::kDesignHeight);
     // For fingers it may be larger than the panel is high (kFingerScale), but not in the editor.
     double scale = std::isfinite(ui_scale) && ui_scale > 0.0 ? ui_scale : m_menu_scale;
-    if (m_editing) {
+    // The tutorial's arrows point at all parts of the panel, so all of it is on the screen then.
+    if (m_editing || m_tutorial) {
         scale = std::min(scale, m_menu_scale);
     }
     m_layout_w = width;
@@ -1604,8 +1606,10 @@ ui::Rect Hud::chat_rect() const {
 
 ui::Rect Hud::touch_bar_area() const {
     ui::Rect area = m_regions.game_view;
-    area.x += m_inset_left;
-    area.w = std::max(0, area.w - m_inset_left - (m_panel_hidden ? m_inset_right : 0));
+    // Beside the tutorial's label at the lower left ("end the tutorial").
+    const std::int32_t left = m_inset_left + (m_tutorial ? ui::to_pixels(kTutorialLabelW, m_regions.scale) : 0);
+    area.x += left;
+    area.w = std::max(0, area.w - left - (m_panel_hidden ? m_inset_right : 0));
     if (m_options_model.mission_window && m_tutor) {
         area.h = std::max(0, std::min(area.h, m_regions.tutor.y - area.y));  // the mission's window lies below
     }
@@ -1818,6 +1822,7 @@ void Hud::reset_game() {
     m_names.cancel();
     m_minimap_rebuild = true;
     m_tutor_line = 0;
+    m_layout_changed = m_layout_changed || m_tutorial.has_value();
     m_tutorial.reset();
     m_bubbles.clear();
 }
@@ -1827,10 +1832,13 @@ void Hud::set_tutorial(std::optional<std::uint8_t> chapter) {
     m_tutorial_facts = {};
     m_tutorial_facts_ms = 0;
     if (!chapter || m_simulation == nullptr) {
+        m_layout_changed = m_layout_changed || m_tutorial.has_value();
         m_tutorial.reset();
         return;
     }
     m_tutorial.emplace(*chapter);
+    m_layout_changed = true;  // the whole panel
+    m_panel_hidden = false;
     m_tutorial->start(m_simulation->world(), m_local);
 }
 

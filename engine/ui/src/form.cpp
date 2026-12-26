@@ -644,6 +644,7 @@ std::vector<DrawItem> Form::draw(const std::array<const Font*, kFontSlots>& font
                     shown += '_';
                 }
                 text(w.rect, std::move(shown), Align::Left, m_style.text, true);
+                out.back().typed = true;
                 if (caret_shown && c < w.text.size()) {
                     // Inside the text the underscore lies under the letter after the caret.
                     const auto x = static_cast<std::int32_t>(std::lround(width(start, c)));

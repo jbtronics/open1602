@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "../test_framework.hpp"
 #include "touch_bar.hpp"
@@ -206,4 +208,27 @@ TEST_CASE("pointer targets: a slider is dragged, a button is not") {
     CHECK(!ui::pointer_drag_at(20, 50));
     ui::begin_pointer_targets(0, 0);
     CHECK(!ui::pointer_drag_at(20, 20));
+}
+
+TEST_CASE("form: only the field being typed in tells the phone's keyboard where it is") {
+    ui::Form form;
+    form.field(1, ui::Rect{0, 0, 200, 24}, "one");
+    form.field(2, ui::Rect{0, 40, 200, 24}, "two");
+    const auto typed = [&form] {
+        std::vector<std::string> out;
+        for (const ui::DrawItem& d : form.draw({})) {
+            if (d.typed) {
+                out.push_back(d.text);
+            }
+        }
+        return out;
+    };
+    CHECK(typed().empty());
+    form.set_focus(2);
+    REQUIRE(typed().size() == 1);
+    CHECK(typed()[0].starts_with("two"));
+    ui::note_typed_text(ui::Rect{1, 2, 3, 4});
+    CHECK((ui::typed_text() == ui::Rect{1, 2, 3, 4}));
+    ui::forget_typed_text();
+    CHECK(!ui::typed_text());
 }
