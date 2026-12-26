@@ -670,6 +670,17 @@ bool GoodsWindow::on_back_arrow(ui::Form::Id id, std::int32_t x) const {
     return w != m_form.widgets().end() && x < (w->rect.x + kArrowW) * m_form.scale();
 }
 
+void GoodsWindow::step_island(bool forward) noexcept {
+    const std::size_t count = m_islands.size() + 1;
+    std::size_t at = 0;
+    if (m_island) {
+        at = static_cast<std::size_t>(std::ranges::find(m_islands, *m_island) - m_islands.begin()) + 1;
+    }
+    at = forward ? (at + 1) % count : (at + count - 1) % count;
+    m_island = at == 0 ? std::nullopt : std::optional<std::uint16_t>(m_islands[at - 1]);
+    m_scroll = 0;
+}
+
 GoodsWindow::Result GoodsWindow::mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
     const auto id = m_form.mouse(x, y, down, button);
     if (!id) {
@@ -683,18 +694,9 @@ GoodsWindow::Result GoodsWindow::mouse(std::int32_t x, std::int32_t y, bool down
         case kBack:
             m_detail.reset();
             break;
-        case kIsland: {
-            // All islands, then each of them in turn.
-            const std::size_t count = m_islands.size() + 1;
-            std::size_t at = 0;
-            if (m_island) {
-                at = static_cast<std::size_t>(std::ranges::find(m_islands, *m_island) - m_islands.begin()) + 1;
-            }
-            at = forward ? (at + 1) % count : (at + count - 1) % count;
-            m_island = at == 0 ? std::nullopt : std::optional<std::uint16_t>(m_islands[at - 1]);
-            m_scroll = 0;
+        case kIsland:
+            step_island(forward);
             break;
-        }
         case kPlayer: {
             // A spectator's next (or previous) player: its own cities, from all of its islands.
             if (m_players.empty()) {

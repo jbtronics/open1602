@@ -437,6 +437,21 @@ public:
     [[nodiscard]] bool relations_open() const noexcept { return m_relations_open; }
     void close_relations() noexcept { m_relations_open = false; }
     [[nodiscard]] bool goods_open() const noexcept { return m_goods_open; }
+    /// The controller's next (or previous) island there.
+    void goods_step_island(bool forward) noexcept {
+        if (m_goods_open) {
+            m_goods->step_island(forward);
+        }
+    }
+    /// The controller trades: the selected ship's exchange of goods with the Kontor it lies at (only
+    /// with `city`, if given) opens in the side panel and takes the controller's input until it closes
+    /// or a mouse takes over (leave_exchange()). A click on a good loads it, one on a hold unloads it.
+    bool open_exchange(const std::optional<SelectionPanel::CityKey>& city = std::nullopt);
+    [[nodiscard]] bool exchange_open() const noexcept { return m_exchange; }
+    void leave_exchange() noexcept { m_exchange = false; }
+    /// There: the next larger or smaller amount, the next or previous group of goods.
+    void step_exchange_amount(bool more);
+    void step_exchange_group(bool forward);
     /// The game lost the focus: a button held now may be let go elsewhere, so the windows
     /// over the map forget it (else it would keep the other button from clicking).
     void release_mouse() noexcept {
@@ -931,6 +946,7 @@ private:
     [[nodiscard]] ui::Rect chat_rect() const;
     std::unique_ptr<GoodsWindow> m_goods;
     bool m_goods_open = false;
+    bool m_exchange = false;                      ///< open_exchange
     std::vector<std::uint8_t> m_goods_parchment;  ///< its ground, RGBA (parchment.hpp)
     std::uint8_t m_goods_shadow = 0;
     bool m_goods_trend = true;

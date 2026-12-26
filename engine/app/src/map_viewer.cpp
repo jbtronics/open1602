@@ -180,6 +180,7 @@ constexpr assets::Rgba kBlueprintTint{255, 255, 255, 150};
 constexpr assets::Rgba kBlueprintMark{90, 150, 255, 100};
 /// What the controller's A would select.
 constexpr assets::Rgba kPadHoverMark{255, 224, 64, 90};
+constexpr assets::Rgba kPadEnemyMark{255, 48, 32, 110};
 /// Real time a frame may spend on ticks; the rest of the frame draws.
 constexpr int kTickBudgetMs = 25;
 /// The status line under a still mouse is worked out again this often (FB-1).
@@ -2012,8 +2013,8 @@ void MapViewer::render() {
                 }
             }
         }
-        if (const auto hover = m_input->pad_hover().building) {
-            // What the controller's A would select: the building's tiles tinted yellow.
+        if (const auto pad = m_input->pad_hover(); const auto& hover = pad.building) {
+            // What the controller's A would select: the building's tiles tinted yellow, an enemy's that X attacks red.
             const sim::IslandMap& map = m_state->world.islands()[hover->island].map;
             const sim::MapCell& top =
                 map.top(static_cast<std::uint32_t>(hover->x), static_cast<std::uint32_t>(hover->y));
@@ -2023,9 +2024,10 @@ void MapViewer::render() {
                 sim::rotated_size(*type, top.rotation, w, h);
             }
             for (std::uint32_t i = 0; i < w * h; ++i) {
-                render::TileMark mark{
-                    hover->island, static_cast<std::uint16_t>(hover->x + static_cast<std::int32_t>(i % w)),
-                    static_cast<std::uint16_t>(hover->y + static_cast<std::int32_t>(i / w)), kPadHoverMark};
+                render::TileMark mark{hover->island,
+                                      static_cast<std::uint16_t>(hover->x + static_cast<std::int32_t>(i % w)),
+                                      static_cast<std::uint16_t>(hover->y + static_cast<std::int32_t>(i / w)),
+                                      pad.enemy ? kPadEnemyMark : kPadHoverMark};
                 mark.on_top = true;
                 m_tile_marks.push_back(mark);
             }

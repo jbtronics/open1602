@@ -181,6 +181,10 @@ TEST_CASE("goods window: the arrows beside the island go forward and back") {
         CHECK(!w.island().has_value());
         click_arrow(w, kIsland, true);  // round to the last
         CHECK(w.island() == std::uint16_t{1});
+        w.step_island(true);  // the controller's step, round to all of them
+        CHECK(!w.island().has_value());
+        w.step_island(false);
+        CHECK(w.island() == std::uint16_t{1});
     }
 }
 

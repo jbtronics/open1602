@@ -106,7 +106,8 @@ enum class PadStyle : std::uint8_t { Xbox, PlayStation, Nintendo, SteamDeck };
 struct PadOutput {
     /// Captured: a button pressed while the window of the keys waits for one (capture()).
     /// QuickBuildUp: picks what is aimed at in the quick build menu (its button let go, or A). Tab: the window's next
-    /// tab to the `direction` (Left or Right).
+    /// tab to the `direction` (Left or Right). Turn: a zoom button in a window, its next value that way
+    /// (zooming in: Right).
     enum class Kind : std::uint8_t {
         MouseDown,
         MouseUp,
@@ -115,6 +116,7 @@ struct PadOutput {
         Key,
         Navigate,
         Tab,
+        Turn,
         Captured,
         QuickBuildUp
     };
@@ -122,7 +124,7 @@ struct PadOutput {
     bool right = false;                            ///< MouseDown, MouseUp: the right button
     std::uint8_t clicks = 1;                       ///< MouseDown: 2 for a double click
     ui::KeyAction action = ui::KeyAction::Cancel;  ///< Key
-    PadDirection direction = PadDirection::Up;     ///< Navigate, Tab
+    PadDirection direction = PadDirection::Up;     ///< Navigate, Tab, Turn
     PadButton button = PadButton::A;               ///< Captured
     bool shift = false;                            ///< Captured: with Shift (LB) held
 };

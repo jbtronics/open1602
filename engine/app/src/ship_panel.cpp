@@ -665,6 +665,43 @@ public:
     /// to the ship's page; only there it leaves the ship.
     [[nodiscard]] bool steps_back() const override { return picking() || m_page != Page::Root; }
     std::optional<Request> take_request() override { return std::exchange(m_request, std::nullopt); }
+    bool open_exchange(const Selection& s, const PanelContext& c, const std::optional<CityKey>& city) override {
+        const sim::Ship* ship = c.world().ship(s.ship);
+        if (ship == nullptr || ship->owner != c.local) {
+            return false;
+        }
+        const Context k = context(*ship, c);
+        if (k.moving || !k.city || (city && *city != *k.city) || (!k.own_kontor && !k.foreign_kontor)) {
+            return false;
+        }
+        (void)m_pages.update(s);  // not back to the first page when the ship was only selected now
+        enter_exchange(*ship, k, k.own_kontor ? Page::Transfer : Page::Trade, c);
+        return true;
+    }
+    [[nodiscard]] bool exchanging() const override { return m_page == Page::Transfer || m_page == Page::Trade; }
+    void step_amount(bool more) override {
+        ui::Panel& p = m_page == Page::Trade ? m_trade : m_transfer;
+        const std::int32_t first = m_page == Page::Trade ? 33003 : 45003;
+        const auto last = static_cast<std::int32_t>(kSteps.size()) - 1;
+        std::int32_t at = 0;
+        while (at < last && !p.selected(first + at)) {
+            ++at;
+        }
+        at = std::clamp(at + (more ? 1 : -1), 0, last);
+        for (std::int32_t k = 0; k <= last; ++k) {
+            p.set_selected(first + k, k == at);
+        }
+    }
+    void step_group(bool forward) override {
+        if (m_page != Page::Transfer) {
+            return;  // another's Kontor shows all it sells at once
+        }
+        const std::int32_t next = (category() + (forward ? 1 : 3)) % 4;
+        for (std::int32_t k = 0; k < 4; ++k) {
+            m_transfer.set_selected(45141 + k, k == next);
+        }
+    }
+    [[nodiscard]] std::int32_t exchange_start() const override { return m_page == Page::Trade ? 33031 : 45031; }
     /// The mouse wheel over the trade route's list of stops: a page (four stops) per notch, as its
     /// arrows (Open1602).
     bool wheel(std::int32_t notches) override {
@@ -836,6 +873,14 @@ private:
             }
         }
         return k;
+    }
+
+    void enter_exchange(const sim::Ship& ship, const Context& k, Page page, const PanelContext& c) {
+        m_city = k.city;
+        m_page = page;
+        // The fullest hold is chosen first; an empty ship starts at the first one.
+        m_hold = static_cast<std::int32_t>(sim::fullest_hold(ship, c.figures));
+        m_offer = 0;
     }
 
     [[nodiscard]] static bool is_natives(const sim::City& city, const PanelContext& c) {
@@ -1122,11 +1167,7 @@ private:
             case kTrade:
             case kTransfer:
                 if (k.city) {
-                    m_city = k.city;
-                    m_page = e.id == kTrade ? Page::Trade : Page::Transfer;
-                    // The fullest hold is chosen first; an empty ship starts at the first one.
-                    m_hold = static_cast<std::int32_t>(sim::fullest_hold(ship, c.figures));
-                    m_offer = 0;
+                    enter_exchange(ship, k, e.id == kTrade ? Page::Trade : Page::Transfer, c);
                 }
                 break;
             case kFound: {
@@ -1288,21 +1329,31 @@ private:
         if (e.kind != ui::PanelEvent::Kind::Clicked) {
             return;
         }
+        std::int32_t id = e.id;
+        if (c.quick && id >= 45031 && id <= 45034) {
+            for (std::int32_t k = 0; k < 4; ++k) {
+                m_transfer.set_selected(45031 + k, k == id - 45031);
+            }
+            id = 45001;  // the good at once into the ship
+        } else if (c.quick && id >= 45071 && id <= 45078) {
+            m_hold = id - 45071;
+            id = 45002;  // and the hold into the Kontor
+        }
         const std::uint32_t amount = step(m_transfer, 45003);
         const std::int32_t cat = category();
         const auto [first, last] = category_range(cat);
         std::int32_t& scroll = m_scroll[static_cast<std::size_t>(cat)];
-        if (e.id == 45007) {
+        if (id == 45007) {
             scroll = std::max(0, scroll - 1);
-        } else if (e.id == 45008) {
+        } else if (id == 45008) {
             scroll = std::min(scroll + 1, std::max(0, last - first - 3));
-        } else if (e.id >= 45071 && e.id <= 45078) {
-            m_hold = e.id - 45071;
+        } else if (id >= 45071 && id <= 45078) {
+            m_hold = id - 45071;
             const auto h = static_cast<std::size_t>(m_hold);
             if (h < ship.cargo.size() && c.world().goods().is_trade(ship.cargo[h].ware) && ship.cargo[h].amount != 0) {
                 show_ware(ship.cargo[h].ware);  // the Kontor shows the same ware
             }
-        } else if (e.id == 45001) {
+        } else if (id == 45001) {
             std::uint8_t w = 0;
             for (std::int32_t k = 0; k < 4; ++k) {
                 if (m_transfer.selected(45031 + k)) {
@@ -1322,7 +1373,7 @@ private:
                 o.amount = amount;
                 out.emplace_back(o);
             }
-        } else if (e.id == 45002) {
+        } else if (id == 45002) {
             const auto h = static_cast<std::size_t>(m_hold);
             if (h < ship.cargo.size() && c.world().goods().is_trade(ship.cargo[h].ware) && ship.cargo[h].amount != 0) {
                 show_ware(ship.cargo[h].ware);
@@ -1426,12 +1477,26 @@ private:
         if (e.kind != ui::PanelEvent::Kind::Clicked) {
             return;
         }
+        std::int32_t id = e.id;
+        if (c.quick && id >= 33031 && id <= 33038) {
+            m_offer = id - 33031;
+            id = 33001;  // buys the good at once
+        } else if (c.quick && id >= 33071 && id <= 33078) {
+            m_hold = id - 33071;
+            const sim::City* city = m_city ? c.world().city(m_city->first, m_city->second) : nullptr;
+            const auto h = static_cast<std::size_t>(m_hold);
+            if (city == nullptr || h >= ship.cargo.size() ||
+                sim::kontor_buys(c.world(), *city, ship.cargo[h].ware) < 32) {
+                return;  // not wanted there: its button is faded too
+            }
+            id = 33002;  // sells what is in the hold
+        }
         const std::uint32_t amount = step(m_trade, 33003);
-        if (e.id >= 33031 && e.id <= 33038) {
-            m_offer = e.id - 33031;
-        } else if (e.id >= 33071 && e.id <= 33078) {
-            m_hold = e.id - 33071;
-        } else if (e.id == 33001 && m_offer < static_cast<std::int32_t>(m_offers.size())) {
+        if (id >= 33031 && id <= 33038) {
+            m_offer = id - 33031;
+        } else if (id >= 33071 && id <= 33078) {
+            m_hold = id - 33071;
+        } else if (id == 33001 && m_offer < static_cast<std::int32_t>(m_offers.size())) {
             sim::CargoTransfer o;
             if (m_city) {  // the Kontor of the window (OriginalBugs::remote_trade)
                 o.kontor_island = m_city->first;
@@ -1443,7 +1508,7 @@ private:
             o.to_ship = true;
             o.amount = amount;  // the simulation takes what fits, what is offered and what is paid for
             out.emplace_back(o);
-        } else if (e.id == 33002) {
+        } else if (id == 33002) {
             const auto h = static_cast<std::size_t>(m_hold);
             if (h < ship.cargo.size() && c.world().goods().is_trade(ship.cargo[h].ware) && ship.cargo[h].amount != 0) {
                 sim::CargoTransfer o;

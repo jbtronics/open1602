@@ -116,6 +116,8 @@ public:
         m_detail.reset();
         return true;
     }
+    /// The next or previous island (all of them, then each in turn), as the arrows beside its name.
+    void step_island(bool forward) noexcept;
     /// The mouse wheel over the window: notches, up positive.
     void wheel(std::int32_t notches) noexcept;
 

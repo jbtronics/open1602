@@ -297,6 +297,7 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | Y / LB+Y | the quick build menu (see below) / the build menu |
 | RB / LB tapped alone or LB+RB | rotate view right / left; while building: rotate building / the other way |
 | RB / LB tapped in a window with tabs | the next / previous tab |
+| LT / RT in the window "Warenbilanz" / while exchanging goods | the previous / next island / less or more per press |
 | LT / RT | zoom out / in evenly while held; let go at once, by the step of a zoom key |
 | D-pad up / down / left / right | goods balance / military mode / ship list / city list; while building the pointer to the next tile up right / down left / up left / down right, again and again while held |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
@@ -323,8 +324,18 @@ left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::w
 
 On the map the controller shows what A would select: yellow corners around a unit, a building's tiles
 tinted. A stick is less exact than a mouse, so a unit close by counts too where there is nothing else to
-click. With own units selected A orders where there is nothing to select, as X does everywhere; B
-deselects.
+click. With own units selected A orders where there is nothing to select; B deselects. X attacks,
+whichever mouse button the player gives orders with: what it is on, in the info mode as in the military
+one (an enemy at war is marked red instead of yellow), on free ground the units go there fighting on the
+way. Its other orders stay: aboard one's own ship, to a trade partner's Kontor.
+
+**Exchanging goods with the controller** (2026-12-26, issue #898). With one ship selected, A on a
+Kontor it may use sends it there. Once it lies there, A on the Kontor, or Y anywhere, opens the ship's
+page for the exchange of goods or the trade in the side panel, and the controller works in it as in a
+window (`Hud::open_exchange`): the stick or the D-pad goes from good to good, A on a good loads it at
+once, A on a hold unloads it (`PanelContext::quick`), LT and RT choose the amount, LB and RB the group
+of goods, B goes back to the map with the pointer where it was. It is the page the mouse uses, not a
+window of its own; a move of the mouse makes it that page again.
 
 The D-pad's next button is the next clickable widget of a `ui::Form` or `ui::Panel` in that direction:
 up and down the nearest row, then the button least to the side; left and right the same row first.

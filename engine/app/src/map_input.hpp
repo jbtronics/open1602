@@ -180,6 +180,7 @@ public:
     void quick_build_frame(std::uint32_t delta_ms);
     /// The controller's build menu button held (`down`) opens the quick build menu at the pointer;
     /// let go it picks what is aimed at (the middle: the building shown last).
+    /// With a ship selected that lies at a Kontor it opens the exchange of goods there instead.
     void pad_quick_build(bool down);
     /// The controller's stick aims in the quick build menu it opened (each -1..1, down positive).
     void pad_quick_build_aim(double x, double y);
@@ -208,6 +209,7 @@ public:
     struct PadHover {
         std::optional<ui::UnitRef> unit;
         std::optional<BuildTool::Spot> building;
+        bool enemy = false;  ///< at war with the player, whose units are selected: X attacks it
     };
     [[nodiscard]] PadHover pad_hover() const;
     /// The controller's D-pad while building: where the pointer goes to be on the middle of the next
@@ -217,6 +219,11 @@ public:
     /// Every frame: the controller zooms by notches of the mouse wheel (negative: in; 0: no zoom
     /// button is held). The original's zoom levels change once per step of a zoom key.
     void pad_zoom(double notches);
+    /// A zoom button in a window: the next or previous island of the window "Warenbilanz", the next
+    /// larger or smaller amount of the exchange of goods.
+    void pad_turn(bool forward);
+    /// The next or previous group of goods there; false elsewhere (the shoulder buttons turn the tabs).
+    bool pad_turn_group(bool forward);
     /// Where the game is for the keys now (building, units selected, the editor or else).
     [[nodiscard]] ui::KeyContext key_context() const;
     [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }
@@ -397,7 +404,13 @@ private:
     void map_left_up(double x, double y, std::uint16_t mod, int clicks);
     /// An order of the selection to the screen point (right button; the left one with the
     /// original's mouse); `queue` with Shift, `on_object` with Ctrl (a tree or field is shot down).
-    void map_order(double x, double y, bool queue, bool on_object = false);
+    /// `attack_move`: onto free ground the units go fighting on the way, as with F first.
+    void map_order(double x, double y, bool queue, bool on_object = false, bool attack_move = false);
+    /// The controller's A on a Kontor the only ship selected may trade or exchange goods at: opens that
+    /// there, or sends the ship. False if it is something else.
+    bool pad_visit_kontor(double x, double y, bool queue);
+    /// Own units are selected, ready for orders.
+    [[nodiscard]] bool commanding() const { return !m_units.empty() && m_units.owner(world()) == local(); }
     /// An order of the selection to a world position (the minimap).
     void order_to_tile(double tx, double ty, bool queue);
     /// Escape or the right button (original mouse): out of a pick, back a page, deselect.

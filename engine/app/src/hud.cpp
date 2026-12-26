@@ -651,7 +651,32 @@ SelectionPanel* Hud::selection_panel(std::optional<PanelContext>& context) {
     context->sprite_size = [this](std::int32_t block, std::int32_t gfx) { return m_renderer->sprite_size(block, gfx); };
     context->wrecks = m_wrecks;
     context->plant_key = m_plant_key;
+    context->quick = m_exchange;
     return m_selection_panels->panel_for(m_selection, *context);
+}
+
+bool Hud::open_exchange(const std::optional<SelectionPanel::CityKey>& city) {
+    if (m_mode != kModeInfo || m_menu_active || modal()) {
+        return false;
+    }
+    std::optional<PanelContext> context;
+    SelectionPanel* p = selection_panel(context);
+    m_exchange = p != nullptr && p->open_exchange(m_selection, *context, city);
+    return m_exchange;
+}
+
+void Hud::step_exchange_amount(bool more) {
+    std::optional<PanelContext> context;
+    if (SelectionPanel* p = selection_panel(context); p != nullptr && m_exchange) {
+        p->step_amount(more);
+    }
+}
+
+void Hud::step_exchange_group(bool forward) {
+    std::optional<PanelContext> context;
+    if (SelectionPanel* p = selection_panel(context); p != nullptr && m_exchange) {
+        p->step_group(forward);
+    }
 }
 
 bool Hud::picking() {
@@ -969,7 +994,7 @@ std::optional<Hud::Action> Hud::pick_quick_build() {
 
 std::uint32_t Hud::window_id() const noexcept {
     // From the top down, as mouse() asks them.
-    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup };
+    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup, kExchange };
     constexpr std::uint32_t kMultiplayer = 0x100;  // + its screen
     constexpr std::uint32_t kMenu = 0x200;         // + its screen
     constexpr std::uint32_t kQuestion = 0x10000;   // + its number
@@ -994,7 +1019,11 @@ std::uint32_t Hud::window_id() const noexcept {
     if (m_menu_active) {
         return m_menu ? kMenu + static_cast<std::uint32_t>(m_menu->screen()) : kMenu;
     }
-    return m_goods_open ? kGoods : m_relations_open ? kRelations : quick_build_popup() ? kPopup : kMap;
+    return m_goods_open          ? kGoods
+           : m_relations_open    ? kRelations
+           : quick_build_popup() ? kPopup
+           : m_exchange          ? kExchange
+                                 : kMap;
 }
 
 std::optional<ui::Rect> Hud::pad_target() const {
@@ -1432,6 +1461,14 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_first_target() {
     if (quick_build_popup() && !modal() && !keyboard_shown()) {
         if (const auto r = m_build->popup_start()) {
             return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
+        }
+    }
+    if (m_exchange && !modal() && !keyboard_shown()) {
+        std::optional<PanelContext> context;
+        if (SelectionPanel* p = selection_panel(context)) {
+            if (const auto r = p->panel().rect_of(p->exchange_start())) {
+                return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
+            }
         }
     }
     return ui::first_pointer_target();
@@ -2809,8 +2846,13 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         }
     } else if (m_mode == kModeInfo || m_mode == kModeMilitary) {
         std::optional<PanelContext> context;
-        if (SelectionPanel* p = selection_panel(context)) {
+        SelectionPanel* p = selection_panel(context);
+        if (p != nullptr) {
             p->refresh(m_selection, *context);
+        }
+        // Gone back, sailed off or deselected: the controller has the map again.
+        m_exchange = m_exchange && m_mode == kModeInfo && p != nullptr && p->exchanging();
+        if (p != nullptr) {
             m_renderer->draw(p->panel().draw(m_renderer->fonts(s)), m_regions.side_panel.x, m_regions.side_panel.y, s);
             if (const auto id = p->panel().hovered()) {
                 if (const auto text = p->help(*id, m_selection, *context)) {

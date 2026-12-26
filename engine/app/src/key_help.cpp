@@ -89,6 +89,9 @@ std::array<std::vector<KeyHelpLine>, 2> pad_lines(const std::function<std::strin
                         lines[0].push_back(KeyHelpLine{pad_button_name(PadButton::LeftShoulder, style) + " / " +
                                                            pad_button_name(PadButton::RightShoulder, style),
                                                        ui::tr("keys.pad.tabs")});
+                        lines[0].push_back(KeyHelpLine{pad_button_name(PadButton::LeftTrigger, style) + " / " +
+                                                           pad_button_name(PadButton::RightTrigger, style),
+                                                       ui::tr("keys.pad.turn")});
                     }
                     break;
             }

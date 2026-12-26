@@ -1253,6 +1253,46 @@ TEST_CASE("selection panels: the trade cart button asks where a cart goes, then 
     // A right click on the exchange goes back to the cart's page, the cart stays selected.
     CHECK(w->steps_back());
 
+    // The controller's way there: a press on a good loads it at once, the amount and the group of
+    // goods have buttons of their own. Only with the Kontor the cart is at.
+    CHECK(w->exchanging());
+    CHECK(w->back());
+    CHECK(!w->exchanging());
+    CHECK(!w->open_exchange(selected, c, SelectionPanel::CityKey{0, 5}));
+    CHECK(w->open_exchange(selected, c, SelectionPanel::CityKey{0, 3}));
+    w->refresh(selected, c);
+    CHECK(w->exchanging());
+    PanelContext quick = c;
+    quick.quick = true;
+    w->step_amount(true);
+    w->step_amount(true);  // 50 t is the most
+    CHECK(w->panel().selected(45006));
+    out.clear();
+    w->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 45032}, selected, c, out);
+    CHECK(out.empty());  // the mouse only chooses it
+    w->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 45032}, selected, quick, out);
+    REQUIRE(out.size() == 1);
+    load = std::get_if<sim::CargoTransfer>(&out[0]);
+    REQUIRE(load != nullptr);
+    CHECK(load->to_ship);
+    CHECK(load->ware == 23);
+    CHECK(load->amount == 50 * 32);
+    w->step_group(false);  // round: from the first to the last
+    CHECK(w->panel().selected(45144));
+    w->step_group(true);
+    CHECK(w->panel().selected(45141));
+    out.clear();
+    w->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 45071}, selected, quick, out);
+    CHECK(out.empty());  // an empty hold
+    t.world.ship(id)->cargo[0] = sim::CargoSlot{22, 4 * 32};
+    w->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 45071}, selected, quick, out);
+    REQUIRE(out.size() == 1);
+    load = std::get_if<sim::CargoTransfer>(&out[0]);
+    REQUIRE(load != nullptr);
+    CHECK(!load->to_ship);
+    CHECK(load->amount == 4 * 32);
+    t.world.ship(id)->cargo[0] = {};
+
     // "Set route": the stops are clicked on the map one after another, from the first free one;
     // a click beside a city or Escape ends it.
     selected.serial = 3;
