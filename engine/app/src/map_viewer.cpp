@@ -1041,6 +1041,12 @@ int MapViewer::run_frames() {
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_touch.frame(*m_input, m_window->sdl_window());
         ui::set_steppers(m_touch.used() && !m_editor);
+        if (m_app_settings.display.touch_guide && m_touch.used() && m_hud && !m_editor && !m_hud->menu_active() &&
+            !m_hud->modal() && !m_hud->typing()) {
+            m_app_settings.display.touch_guide = false;
+            save_settings();
+            m_hud->open_touch_guide(display_model());
+        }
         if (m_hud && m_hud->take_layout_change()) {
             lay_out();
         }
@@ -1290,6 +1296,7 @@ void MapViewer::animate_zoom(std::uint32_t delta_ms) {
 void MapViewer::update(std::uint32_t delta_ms) {
     animate_zoom(delta_ms);
     m_input->scroll_with_keys(delta_ms);
+    m_input->scroll_with_finger(delta_ms);
     if (m_app_settings.display.edge_scroll) {
         m_input->scroll_at_edges(delta_ms, m_app_settings.display.edge_speed);
     }

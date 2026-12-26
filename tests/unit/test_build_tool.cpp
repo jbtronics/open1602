@@ -846,3 +846,33 @@ TEST_CASE("build tool: demolishing is held, picking something up is not") {
         CHECK(!tool.held());
     }
 }
+
+TEST_CASE("build tool: after a single building the next one goes on beside it") {
+    const Map m;
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kFarm));  // 2 x 2
+    using Spot = app::BuildTool::Spot;
+    const auto first = [&](const Spot& placed, const std::optional<Spot>& before) {
+        const auto spots = tool.next_spots(placed, before);
+        REQUIRE(spots.size() == 4);
+        return std::pair{spots[0].x, spots[0].y};
+    };
+    CHECK((first({0, 6, 6}, std::nullopt) == std::pair{8, 6}));
+    CHECK((first({0, 6, 6}, Spot{0, 6, 8}) == std::pair{6, 4}));  // on in the row's direction
+    CHECK((first({0, 6, 6}, Spot{0, 8, 6}) == std::pair{4, 6}));
+    CHECK((first({0, 6, 6}, Spot{0, 1, 1}) == std::pair{8, 6}));  // no row
+    CHECK((first({0, 6, 6}, Spot{1, 6, 8}) == std::pair{8, 6}));  // another island
+    // A house put alone has a next one, a row of them dragged out has not.
+    REQUIRE(tool.select(kDwelling));
+    tool.press({0, 3, 3});
+    CHECK(tool.next_spots({0, 3, 3}, std::nullopt).size() == 4);
+    CHECK(tool.next_spots({0, 9, 3}, std::nullopt).empty());
+    tool.release();
+    for (const std::uint32_t id : {kRoad, kField, kKontor}) {
+        REQUIRE(tool.select(id));
+        CHECK(tool.next_spots({0, 3, 3}, std::nullopt).empty());
+    }
+    tool.set_mode(app::BuildTool::Mode::Demolish);
+    CHECK(tool.next_spots({0, 3, 3}, std::nullopt).empty());
+}

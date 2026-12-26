@@ -35,6 +35,10 @@ namespace {
 constexpr double kScrollSpeed = 900.0;  // pixels per second
 /// How close to the screen's edge the mouse scrolls the map, in window coordinates.
 constexpr double kEdgeMargin = 2.0;
+/// For a finger that drags something, at a display scale of 1: how close to the map's edge it scrolls,
+/// and how fast at the edge itself (pixels per second).
+constexpr double kFingerEdge = 40.0;
+constexpr double kFingerEdgeSpeed = 350.0;
 /// How far a unit's pictures may reach from its position, in tile widths (ships with sails and
 /// soldiers on high ground stay well inside). Units further from a picked rectangle are skipped.
 constexpr double kPickMarginTiles = 4.0;
@@ -974,6 +978,59 @@ void MapInput::scroll_at_edges(std::uint32_t delta_ms, std::int32_t speed_percen
     }
 }
 
+void MapInput::scroll_with_finger(std::uint32_t delta_ms) {
+    const bool drags = m_tool.held() ? m_grab.has_value() : m_tool.dragging() || m_press.rubber_band();
+    if (!m_finger || !m_left_down || !drags || !m_hud || m_editor || edge_scroll_paused()) {
+        return;
+    }
+    const auto [x, y] = *m_finger;
+    if (!over_map(x, y)) {
+        return;
+    }
+    const double scale = static_cast<double>(m_window.display_scale());
+    const ui::Rect v = m_hud->game_view();
+    const double pull_x = finger_pull(x, v.x, v.x + v.w, kFingerEdge * scale);
+    const double pull_y = finger_pull(y, v.y, v.y + v.h, kFingerEdge * scale);
+    if (pull_x == 0.0 && pull_y == 0.0) {
+        m_finger_inside = true;
+        return;
+    }
+    if (!m_finger_inside) {
+        return;  // put down at the edge: what is there is meant, not what lies beyond
+    }
+    const double distance = kFingerEdgeSpeed * scale * delta_ms / 1000.0;
+    const auto [ax, ay] = screen_of(0.0, 0.0);
+    m_camera.scroll(pull_x * distance, pull_y * distance);
+    const auto [bx, by] = screen_of(0.0, 0.0);
+    m_press.shift(bx - ax, by - ay);
+    // Another place of the map is under the finger now, as if it had moved.
+    SDL_Event e{};
+    e.type = SDL_EVENT_MOUSE_MOTION;
+    e.motion.which = SDL_TOUCH_MOUSEID;
+    e.motion.state = SDL_BUTTON_LMASK;
+    e.motion.x = x;
+    e.motion.y = y;
+    dispatch(e);
+}
+
+void MapInput::propose_next(const BuildTool::Spot& placed, const std::vector<BuildTool::Spot>& spots) {
+    m_row = placed;
+    for (const BuildTool::Spot& spot : spots) {
+        const sim::WorldIsland& island = world().islands()[spot.island];
+        const auto [x, y] = screen_of(island.x + spot.x + 0.5, island.y + spot.y + 0.5);
+        const auto order = over_map(x, y) ? m_tool.build_order(world(), local(), spot) : std::nullopt;
+        if (!order) {
+            continue;
+        }
+        const sim::BuildPlan plan = sim::plan_build(world(), m_buildings, *order);
+        if (!plan.items.empty() && std::ranges::all_of(plan.items, [](const sim::PlannedBuild& i) { return i.ok(); })) {
+            m_tool.press(spot);
+            m_proposed = m_tool.hold(spot);
+            return;
+        }
+    }
+}
+
 void MapInput::run_action(const ui::KeyBinding& b) {
     using ui::KeyAction;
     std::int32_t w = 0;
@@ -1440,6 +1497,14 @@ void MapInput::handle_event(const SDL_Event& original) {
         event.motion.x += m_snap_x;
         event.motion.y += m_snap_y;
     }
+    if (left && event.button.down) {
+        m_finger = std::pair{event.button.x, event.button.y};
+        m_finger_inside = false;
+    } else if (left) {
+        m_finger.reset();
+    } else if (m_finger) {
+        m_finger = std::pair{event.motion.x, event.motion.y};
+    }
     dispatch(event);
     if (left ? !event.button.down : !m_left_down) {
         m_finger_up = true;
@@ -1603,8 +1668,11 @@ void MapInput::touch_action(TouchBar::Action action) {
         case Action::Confirm:
             if (const auto spot = m_tool.held()) {
                 m_grab.reset();
+                m_proposed = false;
+                const std::vector<BuildTool::Spot> next = m_tool.next_spots(*spot, m_row);
                 finish_tool(*spot);
                 m_tool.release();
+                propose_next(*spot, next);
             }
             break;
         case Action::Rotate:
@@ -1910,6 +1978,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                     }
                 }
             } else if (event.button.button == SDL_BUTTON_LEFT && m_tool.active()) {
+                m_proposed = false;  // the player takes it, or puts another
                 if (m_tool.held() && event.button.which == SDL_TOUCH_MOUSEID && grab_held()) {
                     break;
                 }
@@ -2414,7 +2483,10 @@ bool MapInput::cancel_build_step() {
     if (m_tool.held()) {
         m_grab.reset();
         m_tool.release();  // what waits to be confirmed goes first, the tool stays
-        return true;
+        if (!std::exchange(m_proposed, false)) {
+            return true;
+        }
+        // The player did not put it there: the row is finished, the tool goes as well.
     }
     if (m_hud && m_hud->close_build_popup()) {
         return true;

@@ -451,6 +451,17 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
   anywhere near it, by as many tiles as the finger goes; one building dragged out for the first time is
   shown a little above the finger. A mouse or a controller builds at once, as before.
 - Roads are built with a drag or two taps and that button.
+- After the tick on a single building the next one waits beside it (`BuildTool::next_spots`), on in the
+  row's direction, where it can be built and is on the screen: a row is one tap per house. The player did
+  not put that one there, so the cross then ends building at once instead of only dropping it. Kontors,
+  roads, fields and rows dragged out in one go have no next one.
+- A finger that drags a building, a road or the selection rectangle scrolls the map within 40
+  density-independent pixels of its edge, faster towards the edge (`finger_pull`). It must have been away
+  from the edges first, as something may well be put down there. This does not depend on the setting for
+  the mouse at the screen's edge, which a finger never rests at.
+- Holding and two fingers are hard to find by trying, so the first game with fingers on a phone opens a
+  short introduction (`DisplayMenu::show_guide`, remembered as `display.touch_guide`). The button "Touch"
+  in the settings shows it again.
 - What a mouse has keys for stands on the map as buttons (`app::TouchBar`, `touch_bar.hpp`), as large as
   a fingertip whatever the interface's scale: always pause, speed and menu, and those of the
   situation. They are pictures (`data/icons/touch`), since words would cover the map and differ in

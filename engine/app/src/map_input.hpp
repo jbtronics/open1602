@@ -252,6 +252,9 @@ public:
             m_hud->keys_pad(button, shift);
         }
     }
+    /// Every frame: a finger that drags something near the edge of the map (a building, a road, the
+    /// selection rectangle) scrolls it, the faster the closer to the edge.
+    void scroll_with_finger(std::uint32_t delta_ms);
     /// Every frame with edge scrolling on: the map scrolls at `speed_percent` of the keys' speed
     /// while the mouse rests at the screen's edge, where it cannot leave the window
     /// (Window::mouse_confined), and no window or menu takes the mouse.
@@ -506,6 +509,12 @@ private:
         render::TilePos held;
     };
     std::optional<Grab> m_grab;
+    /// The tick built a single building: the next one waits beside it, where it can be built.
+    void propose_next(const BuildTool::Spot& placed, const std::vector<BuildTool::Spot>& spots);
+    std::optional<BuildTool::Spot> m_row;  ///< the building the tick built last
+    bool m_proposed = false;               ///< the held one was put there by propose_next(), not by the player
+    std::optional<std::pair<float, float>> m_finger;  ///< where the finger pressing the left button is
+    bool m_finger_inside = false;                     ///< it was away from the edges since it was put down
     float m_snap_x = 0.0F;  ///< from the finger to the button its press counts for, until let go
     float m_snap_y = 0.0F;
     bool m_finger_up = false;  ///< the pointer is a finger that is not on the map now: nothing hangs at it

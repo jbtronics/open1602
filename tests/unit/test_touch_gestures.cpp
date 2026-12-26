@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../test_framework.hpp"
+#include "map_gestures.hpp"
 #include "touch_gestures.hpp"
 
 using namespace o1602;
@@ -220,4 +221,19 @@ TEST_CASE("touch: a map let go in motion has the finger's last speed, at rest or
     (void)t.down(2, 200.0, 100.0, TouchTarget::Map, 2005);
     (void)t.move(1, 150.0, 100.0, 2020);
     CHECK(t.up(1, 150.0, 100.0, 2025).back().dx == 0.0);
+}
+
+TEST_CASE("map gestures: a dragging finger pulls the map near its edges, the more the closer") {
+    CHECK(app::finger_pull(500.0, 0.0, 1000.0, 100.0) == 0.0);
+    CHECK(app::finger_pull(100.0, 0.0, 1000.0, 100.0) == 0.0);
+    CHECK(app::finger_pull(50.0, 0.0, 1000.0, 100.0) == -0.5);
+    CHECK(app::finger_pull(-20.0, 0.0, 1000.0, 100.0) == -1.0);
+    CHECK(app::finger_pull(975.0, 0.0, 1000.0, 100.0) == 0.75);
+    CHECK(app::finger_pull(10.0, 0.0, 200.0, 100.0) == 0.0);  // too small for it
+    app::LeftPress press;
+    press.shift(5.0, 5.0);
+    CHECK(!press.at());
+    press.press(10.0, 10.0);
+    press.shift(-20.0, 5.0);
+    CHECK((*press.at() == std::pair{-10.0, 15.0}));
 }

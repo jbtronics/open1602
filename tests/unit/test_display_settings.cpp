@@ -594,3 +594,32 @@ TEST_CASE("display menu: the rows of the installation and the language") {
     CHECK(click(Item::GameFolder) == Menu::Result::None);
     CHECK(click(Item::Language) == Menu::Result::None);
 }
+
+TEST_CASE("display menu: the introduction for fingers stands in the window's place") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    Menu menu;
+    menu.set_scale(1.0);
+    app::DisplayModel model;
+    const auto click = [&](std::int32_t x) {
+        (void)menu.mouse(x, Menu::kHeight - 34, true, model);
+        return menu.mouse(x, Menu::kHeight - 34, false, model);
+    };
+    constexpr std::int32_t kGuideX = 24 + 222 + 100;
+    constexpr std::int32_t kCloseX = Menu::kWidth - 24 - 90;
+    CHECK(click(kGuideX) == Menu::Result::None);
+    CHECK(!menu.guide_shown());  // no button for the mouse
+    ui::set_steppers(true);
+    CHECK(click(kGuideX) == Menu::Result::None);
+    CHECK(menu.guide_shown());
+    CHECK(click(kCloseX) == Menu::Result::None);  // back to the settings
+    CHECK(!menu.guide_shown());
+    menu.show_guide(true);
+    CHECK(click(kCloseX) == Menu::Result::Close);
+    CHECK(!menu.guide_shown());
+    ui::set_steppers(false);
+    // Shown once: only then the file says so.
+    app::DisplaySettings s;
+    CHECK(app::read_display_line(s, "touch_guide", "on"));
+    CHECK(s.touch_guide);
+}

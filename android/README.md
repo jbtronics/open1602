@@ -33,6 +33,11 @@ map as a preview. Drag it to move it (a road, a field or a row of houses moves i
 leads a road there and puts anything else there), turn it with the **round arrow**, drop it with the **red cross**.
 Demolishing and moving buildings are confirmed the same way.
 
+After the tick the next building of the same kind waits beside it: keep tapping for a row, drag it elsewhere, or
+tap the red cross to stop building. Near the edge of the map, whatever you are dragging scrolls the map along.
+
+The first game shows these gestures in a short introduction; **Touch ...** in the settings opens it again.
+
 Buttons on the map stand in for keys: at the lower left pause, speed and menu; at the lower right those
 of the preview, the building tools, or the selected units (attack, stop, patrol, queue orders, deselect).
 A button shows its name while your finger is on it; slide off it to do nothing.

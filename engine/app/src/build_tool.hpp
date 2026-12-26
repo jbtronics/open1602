@@ -106,6 +106,10 @@ public:
                                std::int32_t margin) const noexcept;
     /// A held road or wall: a tap anywhere on its island leads it there.
     [[nodiscard]] bool held_line(std::uint16_t island) const noexcept;
+    /// Where the next building may go after the single one held at `placed`, side by side with it: first
+    /// on in the direction it stands from `before` (the one built last), then the other sides. Empty
+    /// for what is dragged out, for Kontors and for the other tools.
+    [[nodiscard]] std::vector<Spot> next_spots(const Spot& placed, const std::optional<Spot>& before) const;
     /// What a finger drags hangs at it as one piece (a building, a copied layout, the building being
     /// moved), so that it may be shown beside the finger; else the drag draws from tile to tile.
     [[nodiscard]] bool carries() const noexcept;

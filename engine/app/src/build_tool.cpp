@@ -345,6 +345,34 @@ bool BuildTool::held_line(std::uint16_t island) const noexcept {
     return held() && m_mode == Mode::Build && b != nullptr && line_kind(*b) && m_drag_start->island == island;
 }
 
+std::vector<BuildTool::Spot> BuildTool::next_spots(const Spot& placed, const std::optional<Spot>& before) const {
+    const assets::BuildingType* b = selected();
+    if (m_mode != Mode::Build || b == nullptr || line_kind(*b) || area_kind(*b) || b->kind == sim::kind::kHq) {
+        return {};
+    }
+    if (multi_drag() && (m_stroke.size() > 1 || m_drag_start->x != placed.x || m_drag_start->y != placed.y)) {
+        return {};  // a whole row or block was dragged out
+    }
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    sim::rotated_size(*b, m_rotation, w, h);
+    const auto dx = static_cast<std::int32_t>(w);
+    const auto dy = static_cast<std::int32_t>(h);
+    std::vector<Spot> spots{{placed.island, placed.x + dx, placed.y},
+                            {placed.island, placed.x, placed.y + dy},
+                            {placed.island, placed.x - dx, placed.y},
+                            {placed.island, placed.x, placed.y - dy}};
+    if (before && before->island == placed.island) {
+        const auto ahead = std::ranges::find_if(spots, [&](const Spot& s) {
+            return s.x - placed.x == placed.x - before->x && s.y - placed.y == placed.y - before->y;
+        });
+        if (ahead != spots.end()) {
+            std::rotate(spots.begin(), ahead, ahead + 1);
+        }
+    }
+    return spots;
+}
+
 bool BuildTool::carries() const noexcept {
     const assets::BuildingType* b = selected();
     switch (m_mode) {

@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "display_settings.hpp"
@@ -112,7 +113,16 @@ public:
     void set_scale(double scale) { m_form.set_scale(scale); }
     [[nodiscard]] double scale() const noexcept { return m_form.scale(); }
     /// The window opens again: the button the mouse was on when it closed is no longer highlighted.
-    void opened() noexcept { m_form.forget_mouse(); }
+    void opened() noexcept {
+        m_form.forget_mouse();
+        m_guide = Guide::Closed;
+    }
+    /// The introduction to the fingers' gestures in the window's place: by itself (`alone`), closing it
+    /// closes the window, else the settings are back (its button there shows with ui::steppers()).
+    void show_guide(bool alone) noexcept { m_guide = alone ? Guide::Alone : Guide::Open; }
+    [[nodiscard]] bool guide_shown() const noexcept { return m_guide != Guide::Closed; }
+    /// One step back from it to the settings; false if there is none.
+    bool close_guide() noexcept { return std::exchange(m_guide, Guide::Closed) == Guide::Open; }
 
     /// Everything to draw, relative to the window's top left.
     [[nodiscard]] std::vector<ui::DrawItem> draw(const DisplayModel& model,
@@ -146,7 +156,11 @@ private:
     /// `font`: the form's, to fit the installation's path; the mouse does without.
     void layout(const DisplayModel& model, const ui::Font* font = nullptr);
 
+    void layout_guide(std::int32_t height);
+
+    enum class Guide : std::uint8_t { Closed, Open, Alone };
     ui::Form m_form;
+    Guide m_guide = Guide::Closed;
     Page m_page = Page::Screen;
 };
 

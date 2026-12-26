@@ -778,7 +778,7 @@ bool Hud::back() {
         return true;
     }
     if (m_display_open) {
-        m_display_open = false;
+        m_display_open = m_display && m_display->close_guide();  // from there back to the settings
         return true;
     }
     if (m_goods_open && !m_menu_active) {

@@ -23,6 +23,8 @@ using ui::Rect;
 constexpr Id kItem = 1;     // + Item (fewer than 99 rows)
 constexpr Id kClose = 100;  // after the rows
 constexpr Id kKeysButton = 101;
+constexpr Id kGuideButton = 110;
+constexpr Id kGuideClose = 111;
 constexpr Id kSaveButton = 102;
 constexpr Id kLoadButton = 103;
 constexpr Id kQuitButton = 104;
@@ -440,6 +442,13 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     if (*id == kClose) {
         return Result::Close;
     }
+    if (*id == kGuideButton) {
+        show_guide(false);
+        return Result::None;
+    }
+    if (*id == kGuideClose) {
+        return close_guide() ? Result::None : Result::Close;
+    }
     if (*id == kKeysButton) {
         return Result::Keys;
     }
@@ -490,10 +499,31 @@ DisplayMenu::Result DisplayMenu::mouse(std::int32_t x, std::int32_t y, bool down
     return Result::None;
 }
 
+void DisplayMenu::layout_guide(std::int32_t height) {
+    ui::Form& f = m_form;
+    f.panel(Rect{0, 0, kWidth, height});
+    f.label(Rect{kSide, 14, kWidth - 2 * kSide, 40}, ui::tr("touch.guide.title"), Align::Left, Tone::Heading);
+    constexpr std::array<std::string_view, 7> kRows = {"tap", "double", "drag", "two", "hold", "select", "build"};
+    constexpr std::int32_t kTop = 62;
+    constexpr std::int32_t kNameW = 190;
+    const std::int32_t row = (height - 62 - kTop) / static_cast<std::int32_t>(kRows.size());
+    for (std::size_t i = 0; i < kRows.size(); ++i) {
+        const std::int32_t y = kTop + static_cast<std::int32_t>(i) * row;
+        const std::string key = "touch.guide." + std::string(kRows[i]);
+        f.label(Rect{kSide, y, kNameW, 24}, ui::tr(key), Align::Left, Tone::Heading);
+        f.paragraph(Rect{kSide + kNameW, y, kWidth - 2 * kSide - kNameW, 48}, ui::tr(key + ".text"));
+    }
+    f.button(kGuideClose, Rect{kWidth - kSide - 180, height - 54, 180, 40}, ui::tr("touch.guide.close"));
+}
+
 void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
     ui::Form& f = m_form;
     f.clear();
     const std::int32_t height = DisplayMenu::height(model);
+    if (guide_shown()) {
+        layout_guide(height);
+        return;
+    }
     f.panel(Rect{0, 0, kWidth, height});
     f.label(Rect{kSide, 14, kWidth - 2 * kSide, 40}, ui::tr("display.title"), Align::Left, Tone::Heading);
     // The tabs, the one shown selected; below them its rows in a group's frame.
@@ -565,7 +595,12 @@ void DisplayMenu::layout(const DisplayModel& model, const ui::Font* font) {
                  !model.multiplayer);
         f.button(kQuitButton, Rect{kSide + 2 * (kButtonW + kGap), y, kButtonW, 40}, ui::tr("display.quit_game"));
     }
-    f.button(kKeysButton, Rect{kSide, height - 54, 260, 40}, ui::tr("display.keys"));
+    if (ui::steppers()) {
+        f.button(kKeysButton, Rect{kSide, height - 54, 210, 40}, ui::tr("display.keys"));
+        f.button(kGuideButton, Rect{kSide + 222, height - 54, 200, 40}, ui::tr("display.touch_guide"));
+    } else {
+        f.button(kKeysButton, Rect{kSide, height - 54, 260, 40}, ui::tr("display.keys"));
+    }
     f.button(kClose, Rect{kWidth - kSide - 180, height - 54, 180, 40},
              ui::tr(model.in_game ? "display.back_to_game" : "display.close"));
 }

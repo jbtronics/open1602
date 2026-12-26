@@ -505,6 +505,13 @@ public:
         m_display_changed = false;
     }
     void close_display() noexcept { m_display_open = false; }
+    /// That window with the introduction to the fingers' gestures alone.
+    void open_touch_guide(DisplayModel model) {
+        open_display(std::move(model));
+        if (m_display_open) {
+            m_display->show_guide(true);
+        }
+    }
     /// Tab or Shift+Tab while the window "Einstellungen" is open: its next or previous tab.
     void turn_display_page(std::int32_t delta) noexcept {
         if (m_display_open && m_display && !m_keys_open) {

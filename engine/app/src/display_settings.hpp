@@ -69,6 +69,8 @@ struct DisplaySettings {
     /// The goods trend at the Kontor: under each good of its stock what comes in more than goes
     /// out per minute, green, or the other way round, red (docs/architecture/0012-goods-statistics.md).
     bool goods_trend = true;
+    /// The short introduction to the fingers' gestures is still to be shown, in the first game on a phone.
+    bool touch_guide = kHandheld;
     /// The status bar tells when two other players go to war or make peace (the original tells
     /// only the player concerned).
     bool rival_wars = true;
