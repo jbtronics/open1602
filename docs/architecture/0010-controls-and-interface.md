@@ -411,3 +411,21 @@ Later Anno games open their buildings from a menu at the mouse; Open1602 has one
 
 It changes only what is in hand, never the game: no command, nothing in a savegame or a
 multiplayer game.
+
+## Touchscreen (2026-12-26)
+
+Fingers play the game on Android ([android/README.md](../../android/README.md) has the table) by
+becoming the mouse, as controllers do: `app::TouchGestures` (`touch_gestures.hpp`, no platform, with
+tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's mouse events.
+
+- A drag on the map moves it, since that is what fingers do most; the selection rectangle takes a
+  short hold first. With a building tool in hand, and in the editor, the drag draws instead, and two
+  fingers move the map.
+- Held still and let go is the right button. It counts only when let go, because until then it can still
+  become the selection rectangle.
+- A tap is as inexact as a controller's pointer and has no second button at hand, so it follows the
+  controller's rules (`MapInput::set_pad_points`): units are picked with some tolerance, and with units
+  selected a tap where nothing can be selected orders them there.
+- A press on a window waits 70 ms for a second finger, which scrolls: otherwise every scroll would
+  begin with a click.
+- Roads are built with two taps or a drag (`click_roads_on`), as with a controller.

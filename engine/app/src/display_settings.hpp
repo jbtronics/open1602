@@ -26,8 +26,15 @@ enum class EventSpeed : std::uint8_t {
 inline constexpr std::array<std::int32_t, 7> kAutosaveMinutes = {0, 5, 10, 15, 20, 30, 60};
 inline constexpr std::int32_t kAutosaveDefault = 10;
 
+/// Android: the screen is the window, there is no mouse, and memory is scarcer than on a computer.
+#if defined(__ANDROID__)
+inline constexpr bool kHandheld = true;
+#else
+inline constexpr bool kHandheld = false;
+#endif
+
 struct DisplaySettings {
-    bool fullscreen = false;  ///< the whole screen at the desktop's resolution (no mode change)
+    bool fullscreen = kHandheld;  ///< the whole screen at the desktop's resolution (no mode change)
     /// The window's size in window coordinates when it was last left; 0: the default (1280 x 800).
     std::int32_t window_width = 0;
     std::int32_t window_height = 0;
@@ -42,11 +49,11 @@ struct DisplaySettings {
     bool vsync = true;  ///< frames wait for the screen
     /// The sprites in the game's palette as textures of one byte per pixel, where the renderer has
     /// them: a quarter of the video memory, for a computer with little of it.
-    bool indexed_textures = false;
+    bool indexed_textures = kHandheld;
     /// The map scrolls while the mouse rests at the edge of the screen, as in the original. Only
     /// where the mouse cannot leave the window: in full screen (which then keeps the mouse) or
     /// with grab_mouse.
-    bool edge_scroll = true;
+    bool edge_scroll = !kHandheld;
     /// How fast edge scrolling is, in percent of the arrow keys' speed (kEdgeSpeedMin to
     /// kEdgeSpeedMax in steps of kEdgeSpeedStep).
     std::int32_t edge_speed = 100;

@@ -889,16 +889,24 @@ std::optional<std::pair<double, double>> MapInput::pad_tile_step(PadDirection di
     return to;
 }
 
+bool MapInput::draws_on_map() const noexcept {
+    return m_editor || m_tool.active();
+}
+
 void MapInput::pad_zoom(double notches) {
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window.output_size(w, h);
+    zoom_at(notches, w / 2.0, h / 2.0);
+}
+
+void MapInput::zoom_at(double notches, double x, double y) {
     if (notches == 0.0 || window_takes_input() || (m_hud && m_hud->typing())) {
         m_pad_zoom_rest = 0.0;
         return;
     }
-    std::int32_t w = 0;
-    std::int32_t h = 0;
-    m_window.output_size(w, h);
     if (m_free_zoom) {
-        m_host.zoom_by(notches, w / 2.0, h / 2.0);
+        m_host.zoom_by(notches, x, y);
         return;
     }
     if (notches * m_pad_zoom_rest < 0.0) {
@@ -906,7 +914,7 @@ void MapInput::pad_zoom(double notches) {
     }
     m_pad_zoom_rest += notches;
     if (std::abs(m_pad_zoom_rest) > kPadZoomStep - 1e-6) {
-        m_host.zoom_by(std::copysign(kKeyZoomSteps, m_pad_zoom_rest), w / 2.0, h / 2.0);
+        m_host.zoom_by(std::copysign(kKeyZoomSteps, m_pad_zoom_rest), x, y);
         m_pad_zoom_rest = 0.0;
     }
 }

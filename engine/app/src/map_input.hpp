@@ -217,6 +217,11 @@ public:
     /// Every frame: the controller zooms by notches of the mouse wheel (negative: in; 0: no zoom
     /// button is held). The original's zoom levels change once per step of a zoom key.
     void pad_zoom(double notches);
+    /// The same around (x, y) on the screen (two fingers on a touchscreen).
+    void zoom_at(double notches, double x, double y);
+    /// The left button dragged over the map draws or picks a place there (a building tool, the
+    /// editor), so a finger must not move the map instead.
+    [[nodiscard]] bool draws_on_map() const noexcept;
     /// Where the game is for the keys now (building, units selected, the editor or else).
     [[nodiscard]] ui::KeyContext key_context() const;
     [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }

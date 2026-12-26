@@ -80,6 +80,7 @@ add_executable(o1602_tests
     unit/test_catchment_view.cpp
     unit/test_messages.cpp
     unit/test_map_gestures.cpp
+    unit/test_touch_gestures.cpp
     unit/test_key_help.cpp
     unit/test_gamepad.cpp
     unit/test_keys_menu.cpp

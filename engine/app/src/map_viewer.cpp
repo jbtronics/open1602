@@ -912,7 +912,31 @@ void MapViewer::quit() {
     m_running = false;
 }
 
+bool MapViewer::on_background(void* viewer, SDL_Event* event) {
+    auto& self = *static_cast<MapViewer*>(viewer);
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND && self.m_between_steps) {
+        self.keep_for_background();
+    }
+    return true;
+}
+
+bool MapViewer::poll_event(SDL_Event& event) {
+    m_between_steps = true;
+    const bool any = SDL_PollEvent(&event);
+    m_between_steps = false;
+    return any;
+}
+
 int MapViewer::run() {
+    // A watch, not the event queue: Android stops the program inside SDL, while it polls or presents,
+    // before the queue is read again.
+    SDL_AddEventWatch(on_background, this);
+    const int code = run_frames();
+    SDL_RemoveEventWatch(on_background, this);
+    return code;
+}
+
+int MapViewer::run_frames() {
     std::uint64_t last = annokit::platform::ticks_ms();
     const std::uint64_t run_start = annokit::platform::real_ticks_ms();
     std::uint64_t fps_start = last;
@@ -991,8 +1015,9 @@ int MapViewer::run() {
         if (termination_requested()) {
             m_running = false;  // SIGTERM and the like: ended as by the close button, settings kept
         }
-        while (SDL_PollEvent(&event)) {
-            if (m_gamepad.handle(event, *m_input, m_window->sdl_window())) {
+        while (poll_event(event)) {
+            if (m_touch.handle(event, *m_input, m_window->sdl_window()) ||
+                m_gamepad.handle(event, *m_input, m_window->sdl_window())) {
                 continue;  // its clicks and keys come back as events of the mouse and the keys
             }
             switch (m_video->route(event, m_hud.get())) {
@@ -1014,7 +1039,8 @@ int MapViewer::run() {
         const auto delta = static_cast<std::uint32_t>(std::min<std::uint64_t>(now - last, 1000));
         last = now;
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
-        m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
+        m_touch.frame(*m_input, m_window->sdl_window());
+        m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller() || m_touch.used()));
         m_input->set_original_mouse(m_options.original_mouse || m_app_settings.display.original_mouse);
         m_input->set_quick_build_hold(m_app_settings.display.quick_build);
         m_input->set_free_zoom(m_app_settings.display.free_zoom);
@@ -1386,6 +1412,18 @@ void MapViewer::autosave_if_due() {
                                  return write_save_file(file, *packed);
                              });
     m_autosave_job = std::move(job);
+}
+
+void MapViewer::keep_for_background() {
+    finish_autosave();
+    const bool playing = m_hud && !m_editor && !m_hud->menu_active() && !m_pending_load &&
+                         !(m_session && (m_session->ended() || m_session->waiting()));
+    if (!playing || (m_test_play && m_test_play->running) || m_app_settings.display.autosave_minutes == 0) {
+        return;  // as autosave_if_due()
+    }
+    if (keep_last_game()) {
+        std::fprintf(stderr, "autosave: kept as %s, the program goes into the background\n", kLastGameName.data());
+    }
 }
 
 void MapViewer::finish_autosave(bool wait) {
@@ -3621,11 +3659,8 @@ std::string MapViewer::session_title() const {
 }
 
 std::filesystem::path MapViewer::data_folder() {
-    std::filesystem::path folder;
-    if (char* pref = SDL_GetPrefPath(nullptr, "Open1602")) {
-        folder = annokit::core::path_from_utf8(pref);
-        SDL_free(pref);
-    } else {
+    std::filesystem::path folder = user_folder();
+    if (folder.empty()) {
         // Never the working folder: started from the installation, the game would write into it.
         std::error_code ec;
         folder = std::filesystem::temp_directory_path(ec) / "Open1602";
@@ -5059,7 +5094,9 @@ void MapViewer::present() {
             }
         }
     }
+    m_between_steps = true;
     m_window->present();
+    m_between_steps = false;
     if (m_hud) {
         m_hud->next_frame();
     }

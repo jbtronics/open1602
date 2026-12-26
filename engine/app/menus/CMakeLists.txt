@@ -63,6 +63,7 @@ add_library(o1602_menus
     ../src/template_window.cpp
     ../src/templates.cpp
     ../src/tile_status.cpp
+    ../src/touch_gestures.cpp
     ../src/tutorial.cpp
     ../src/update_menu.cpp
     ../src/updater.cpp

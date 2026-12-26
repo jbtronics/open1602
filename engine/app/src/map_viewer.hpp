@@ -34,6 +34,7 @@
 #include "names.hpp"
 #include "stock_notes.hpp"
 #include "templates.hpp"
+#include "touch_input.hpp"
 #include "updater.hpp"
 #include "video_controller.hpp"
 #include "viewer_options.hpp"
@@ -231,6 +232,16 @@ private:
     /// (only while a game is played, not in the menus or while a multiplayer game stands). The game
     /// is captured in the frame; packing and writing the file run on a thread of their own.
     void autosave_if_due();
+    /// Keeps the running game as lastgame before the system may end the program without a word
+    /// (Android, in the background).
+    void keep_for_background();
+    /// SDL's event watch that calls it. SDL runs it on the game's own thread, from inside the calls
+    /// that wait for the system.
+    static bool SDLCALL on_background(void* viewer, SDL_Event* event);
+    /// SDL_PollEvent(), during which the game may be kept.
+    [[nodiscard]] bool poll_event(SDL_Event& event);
+    /// run() without the watch.
+    [[nodiscard]] int run_frames();
     /// Waits for the autosave being written (if any) and names its slot; `wait` false: only if it
     /// is done already.
     void finish_autosave(bool wait = true);
@@ -1192,6 +1203,8 @@ private:
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)
+    bool m_between_steps = false;                ///< the game is whole: on_background() may keep it
+    TouchInput m_touch;                          ///< fingers as the mouse (touch_gestures.hpp)
     std::vector<render::TileMark> m_tile_marks;  ///< red ground under what cannot be built, a dragged field
     render::SpriteTints m_sprite_tints;          ///< the blueprints and the blueprint preview, this frame
     render::SpriteTints m_sprite_checker;        ///< buildings being placed or moved, this frame
