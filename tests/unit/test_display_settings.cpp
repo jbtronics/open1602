@@ -625,6 +625,30 @@ TEST_CASE("display menu: the introduction for fingers stands in the window's pla
     CHECK(s.touch_guide);
 }
 
+TEST_CASE("display menu: every tab opens its page, with the mouse and with fingers, also in a game") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    constexpr auto kPages = static_cast<std::int32_t>(Menu::kPages);
+    constexpr std::int32_t kTabW = (Menu::kWidth - 2 * 24 + 8) / kPages;  // with the gap
+    for (const bool fingers : {false, true}) {
+        for (const bool in_game : {false, true}) {
+            ui::set_steppers(fingers);
+            Menu menu;
+            menu.set_scale(1.0);
+            app::DisplayModel model;
+            model.in_game = in_game;
+            for (const std::int32_t p : {1, 0, 2, 3, 4, 1, 0}) {
+                const std::int32_t x = 24 + p * kTabW + kTabW / 2;
+                (void)menu.mouse(x, 58 + 18, true, model);
+                CHECK(menu.mouse(x, 58 + 18, false, model) == Menu::Result::None);
+                CHECK(static_cast<std::int32_t>(menu.page()) == p);
+                CHECK(!menu.guide_shown());
+            }
+        }
+    }
+    ui::set_steppers(false);
+}
+
 TEST_CASE("display menu: a phone's rows for the battery and the savegames") {
     ui::set_language(ui::kFallbackLanguage);
     using Menu = app::DisplayMenu;

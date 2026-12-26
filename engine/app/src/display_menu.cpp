@@ -23,13 +23,14 @@ using ui::Rect;
 constexpr Id kItem = 1;     // + Item (fewer than 99 rows)
 constexpr Id kClose = 100;  // after the rows
 constexpr Id kKeysButton = 101;
-constexpr Id kGuideButton = 110;
-constexpr Id kGuideClose = 111;
 constexpr Id kSaveButton = 102;
 constexpr Id kLoadButton = 103;
 constexpr Id kQuitButton = 104;
+constexpr Id kGuideButton = 105;
+constexpr Id kGuideClose = 106;
 constexpr Id kTab = 110;  // + Page
 static_assert(kItem + DisplayMenu::kItems <= kClose);
+static_assert(kGuideClose < kTab);  // the buttons before the tabs
 
 constexpr std::int32_t kSide = 24;  ///< the window's margin
 constexpr std::int32_t kTabY = 58;
