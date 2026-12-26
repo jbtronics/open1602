@@ -1612,3 +1612,28 @@ TEST_CASE("game settings: a setting the mouse rests on shows its explanation unt
     (void)menu.draw(kNoFonts);
     CHECK(menu.tooltip().empty());
 }
+
+TEST_CASE("game setup: on a wider screen the dialog is wider and still answers where it is drawn") {
+    app::GameSettingsMenu menu;
+    menu.set_scale(1.0);
+    menu.open(EndlessSetup{}, app::SetupScope::Endless);
+    const auto extent = [&] {
+        std::pair<std::int32_t, std::int32_t> x{10000, -10000};
+        for (const ui::DrawItem& d : menu.draw({})) {
+            if (d.kind == ui::DrawItem::Kind::Fill) {
+                x = {std::min(x.first, d.x), std::max(x.second, d.x + d.w)};
+            }
+        }
+        return x;
+    };
+    CHECK((extent() == std::pair{16, 1008}));
+    menu.set_extra_width(200);
+    CHECK((extent() == std::pair{-84, 1108}));
+    CHECK(click(menu, ui::tr("setup.start")) == app::GameSettingsMenu::Result::Start);
+    (void)click(menu, ui::tr("setup.bugs.open", {ui::tr("setup.bugs.none")}));
+    CHECK(menu.bugs_page());
+    menu.set_extra_width(5000);
+    CHECK((extent() == std::pair{16 - 240, 1008 + 240}));
+    menu.set_extra_width(-50);  // a screen narrower than the design
+    CHECK((extent() == std::pair{16, 1008}));
+}

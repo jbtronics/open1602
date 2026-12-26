@@ -1116,6 +1116,7 @@ ui::Rect Hud::layout(std::int32_t width, std::int32_t height, double ui_scale) {
     // width / 1024). The frame around the map takes the interface's scale, never larger.
     m_menu_scale =
         std::min(static_cast<double>(width) / ui::kDesignWidth, static_cast<double>(height) / ui::kDesignHeight);
+    const auto menu_extra = static_cast<std::int32_t>(width / std::max(m_menu_scale, 0.01)) - ui::kDesignWidth;
     // For fingers it may be larger than the panel is high (kFingerScale), but not in the editor.
     double scale = std::isfinite(ui_scale) && ui_scale > 0.0 ? ui_scale : m_menu_scale;
     // The tutorial's arrows point at all parts of the panel, so all of it is on the screen then.
@@ -1163,9 +1164,11 @@ ui::Rect Hud::layout(std::int32_t width, std::int32_t height, double ui_scale) {
     }
     if (m_menu) {
         m_menu->set_scale(m_menu_scale);
+        m_menu->set_extra_width(menu_extra);
     }
     if (m_multiplayer) {
         m_multiplayer->set_scale(m_menu_scale);
+        m_multiplayer->set_extra_width(menu_extra);
     }
     if (m_display) {
         m_display->set_scale(window_scale(DisplayMenu::kWidth, DisplayMenu::kHeight + DisplayMenu::kGameRowH));
@@ -1704,16 +1707,19 @@ ui::Rect Hud::menu_video_rect() const {
 
 void Hud::draw_menu() {
     m_renderer->fill(m_regions.full, 0);
-    std::int32_t ox = 0;
-    std::int32_t oy = 0;
-    menu_origin(ox, oy);
+    const auto draw_screen = [&](const std::vector<ui::DrawItem>& items, double scale) {
+        std::int32_t ox = 0;
+        std::int32_t oy = 0;
+        menu_origin(ox, oy);
+        m_renderer->draw_backdrop(items, m_regions.full, scale);
+        m_renderer->draw(items, ox, oy, scale);
+    };
     if (m_end_active) {
-        m_renderer->draw(m_end.draw(m_renderer->fonts(m_end.scale())), ox, oy, m_end.scale());
+        draw_screen(m_end.draw(m_renderer->fonts(m_end.scale())), m_end.scale());
     } else if (multiplayer_open()) {
-        m_renderer->draw(m_multiplayer->draw(m_multiplayer_model, m_renderer->fonts(m_menu_scale)), ox, oy,
-                         m_menu_scale);
+        draw_screen(m_multiplayer->draw(m_multiplayer_model, m_renderer->fonts(m_menu_scale)), m_menu_scale);
     } else if (m_menu) {
-        m_renderer->draw(m_menu->draw(m_renderer->fonts(m_menu_scale)), ox, oy, m_menu_scale);
+        draw_screen(m_menu->draw(m_renderer->fonts(m_menu_scale)), m_menu_scale);
         draw_display();
     }
     draw_question();

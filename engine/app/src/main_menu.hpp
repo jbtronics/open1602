@@ -183,6 +183,8 @@ public:
     [[nodiscard]] Screen screen() const noexcept { return m_screen; }
     void open();  ///< the main menu again
     void set_scale(double scale);
+    /// GameSettingsMenu::set_extra_width().
+    void set_extra_width(std::int32_t extra) noexcept { m_settings.set_extra_width(extra); }
     /// Savegame names for the list "Spiel laden" and the player's name for the next game.
     void set_slots(const SaveSlots& slots) { m_slots = slots; }
     void set_name(std::string name) { m_name = std::move(name); }

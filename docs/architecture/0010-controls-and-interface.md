@@ -483,3 +483,12 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
   into a ZIP file or read one (`SaveTransfer.java`), since Android deletes them with the app. An import is
   only unpacked in Java; `app::import_saves` checks the savegames and gives them free slots, so that
   nothing is overwritten and a savegame that is there already does not come twice.
+
+## Screens that are not 4:3 (2026-12-26)
+
+The original's menus are pictures of 1024 x 768. They stay whole and undistorted; the bars beside (or
+above) them show the same picture mirrored outwards at its edges, blurred and a little darker
+(`SdlUiRenderer::draw_backdrop`), so that it goes on without a seam. Behind a window of Open1602 the last
+picture stays, darker. The start dialog with a game's settings has no picture and grows with the screen
+instead (`GameSettingsMenu::set_extra_width`, up to 480 design units); its values get the room, which with
+the arrows for fingers were often cut short. In 4:3 everything is as before.
