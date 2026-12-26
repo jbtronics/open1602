@@ -1,0 +1,62 @@
+# Open1602 on Android
+
+The same engine as on the computer, as an app: SDL's activity loads it as a library
+(`libmain.so`), and fingers become what the mouse does. Needs Android 9 or newer on a 64-bit device
+and your own copy of *Anno 1602*.
+
+## Installing the game's files
+
+1. Copy the folder of an installed *Anno 1602* (the one with `haeuser.cod` and `GFX`) onto the device,
+   over USB or on a memory card. [docs/install.md](../docs/install.md#gog-installer-without-windows-macos-linux)
+   says how to unpack the GOG installer without Windows.
+2. Start Open1602 and choose that folder. The app makes its own copy; yours can be deleted afterwards.
+
+To replace the files later, press long on the app's icon and choose "Game files".
+
+Everything lies in `Android/data/org.open1602.Open1602/files/` on the device, which a computer sees over
+USB: `game` holds the game's files, `user` the savegames, settings, mods and `open1602.log`.
+**Uninstalling the app deletes this folder**, so copy your savegames first.
+
+## Controls
+
+| Fingers | On the map | On windows and the panel |
+|---|---|---|
+| Tap | select; with units selected, order them there; build | click |
+| Double tap | all units of the same kind on screen | |
+| Drag | move the map; with a building tool, draw (a road, a field) | drag (sliders) |
+| Hold, then let go | right click: an order, or put the tool away | |
+| Hold, then drag | selection rectangle | |
+| Two fingers | move and zoom the map | scroll a list |
+
+Android's back button is Escape: back, out of a tool, deselect. Roads can also be built with two taps,
+one at each end. Controllers, keyboards and mice work as on the computer.
+
+When the app goes into the background, the running game is kept as the last game (unless autosaving
+is off), because Android may end it there.
+
+## Building
+
+Needs JDK 17 or newer, CMake 3.25 or newer with Ninja, and the Android SDK with platform 35, build tools 35 and
+the NDK version named in [app/build.gradle](app/build.gradle). Name the SDK in `ANDROID_HOME`, or in
+`local.properties` (`sdk.dir=...`); there `cmake.dir=/usr` takes the system's CMake.
+
+```sh
+cd android
+./gradlew assembleDebug      # app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The first build fetches SDL's Android package (checked against its hash) and annokit;
+`-Pannokit=<clone>` uses a local annokit. `assembleRelease` signs with the key that `O1602_KEYSTORE`,
+`O1602_KEYSTORE_PASSWORD`, `O1602_KEY_ALIAS` and `O1602_KEY_PASSWORD` name, else it leaves the APK unsigned.
+
+## How it fits together
+
+- `SetupActivity`, `GameImport`: ask for the game's folder and copy it. The engine reads plain files,
+  which Android gives an app only inside its own folder.
+- `GameActivity`: SDL's activity; passes `--game-dir`.
+- `engine/app/src/touch_gestures.*`: what the fingers mean, without a platform and with tests;
+  `touch_input.*` feeds it SDL's events and pushes mouse events.
+- `DisplaySettings` has other defaults here: full screen, sprites with one byte per pixel (a quarter of the
+  video memory), no edge scrolling.
+- The app does not update itself, and a restart (another language) happens in the same process.
