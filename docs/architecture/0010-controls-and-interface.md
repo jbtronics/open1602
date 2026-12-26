@@ -475,6 +475,8 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
   be pressed, on a slider's track or on the minimap.
 - A held finger shows a ring and gives the phone's long-press buzz, so that the player knows when to let
   go or to draw the rectangle.
+- In the list of savegames a finger's first tap on a savegame selects it and the next one renames it; with
+  the mouse the first click does both, as in the original. The phone's keyboard would otherwise cover "Load".
 - A phone's settings have two rows of their own. "Save battery" draws 30 frames a second
   (`app::FramePacer`), by default while the battery is at 20 % or less and not charging. "Savegames" takes
   the place of the installation's folder, which is fixed there: Android's own dialogs write all savegames
