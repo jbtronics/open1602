@@ -21,6 +21,17 @@ bool TouchGestures::slipped(double x, double y) const noexcept {
     return std::hypot(x - m_start_x, y - m_start_y) > m_tolerance;
 }
 
+std::pair<double, double> TouchGestures::speed(std::uint64_t now_ms) const noexcept {
+    if (m_way.size() < 2 || now_ms - m_way.back().ms > kSpeedMs / 2) {
+        return {0.0, 0.0};
+    }
+    const Sample& from = m_way.front();
+    const Sample& to = m_way.back();
+    // Two events of the same moment say nothing about speed.
+    const double ms = static_cast<double>(to.ms - from.ms);
+    return ms < 8.0 ? std::pair{0.0, 0.0} : std::pair{(to.x - from.x) / ms, (to.y - from.y) / ms};
+}
+
 void TouchGestures::press_left(std::vector<TouchOutput>& out, std::uint8_t clicks) {
     out.push_back({.kind = Kind::LeftDown, .x = m_start_x, .y = m_start_y, .clicks = clicks});
     m_state = State::Left;
@@ -43,11 +54,12 @@ std::vector<TouchOutput> TouchGestures::down(std::uint64_t finger, double x, dou
             m_start_y = y;
             m_start_ms = now_ms;
             m_held = false;
+            m_way.assign(1, Sample{x, y, now_ms});
             out.push_back({.kind = Kind::Move, .x = x, .y = y});
             break;
         case State::Pending:
             m_tapped = false;
-            if (m_target == TouchTarget::Window) {
+            if (!on_map()) {
                 m_state = State::Wheel;
             } else {
                 m_state = State::Two;
@@ -60,6 +72,7 @@ std::vector<TouchOutput> TouchGestures::down(std::uint64_t finger, double x, dou
         case State::Left:
         case State::Two:
         case State::Wheel:
+        case State::Scroll:
         case State::Done:
             break;  // what is being drawn goes on
     }
@@ -76,6 +89,10 @@ std::vector<TouchOutput> TouchGestures::move(std::uint64_t finger, double x, dou
     f->x = x;
     f->y = y;
     const bool first = f == &m_fingers[0];
+    if (first) {
+        m_way.push_back({x, y, now_ms});
+        std::erase_if(m_way, [&](const Sample& s) { return now_ms - s.ms > kSpeedMs; });
+    }
     switch (m_state) {
         case State::Pending:
             if (!slipped(x, y)) {
@@ -86,9 +103,18 @@ std::vector<TouchOutput> TouchGestures::move(std::uint64_t finger, double x, dou
                 m_state = State::Pan;
                 out.push_back({.kind = Kind::PanBegin, .x = m_start_x, .y = m_start_y});
                 out.push_back({.kind = Kind::PanMove, .x = x, .y = y, .dx = x - m_start_x, .dy = y - m_start_y});
+            } else if (m_target == TouchTarget::Scroll) {
+                m_state = State::Scroll;
+                out.push_back({.kind = Kind::Wheel, .x = m_start_x, .y = m_start_y, .amount = notches(y - m_start_y)});
             } else {
                 press_left(out, 1);
                 out.push_back({.kind = Kind::Move, .x = x, .y = y});
+            }
+            break;
+        case State::Scroll:
+            if (first) {
+                out.push_back(
+                    {.kind = Kind::Wheel, .x = m_start_x, .y = m_start_y, .amount = notches(y - before[0].y)});
             }
             break;
         case State::Left:
@@ -106,10 +132,7 @@ std::vector<TouchOutput> TouchGestures::move(std::uint64_t finger, double x, dou
             const double dx = cx - (before[0].x + before[1].x) / 2.0;
             const double dy = cy - (before[0].y + before[1].y) / 2.0;
             if (m_state == State::Wheel) {
-                out.push_back({.kind = Kind::Wheel,
-                               .x = m_start_x,
-                               .y = m_start_y,
-                               .amount = dy / std::max(m_tolerance * kWheelStep, 1.0)});
+                out.push_back({.kind = Kind::Wheel, .x = m_start_x, .y = m_start_y, .amount = notches(dy)});
                 break;
             }
             out.push_back({.kind = Kind::PanMove, .x = cx, .y = cy, .dx = dx, .dy = dy});
@@ -141,7 +164,7 @@ std::vector<TouchOutput> TouchGestures::up(std::uint64_t finger, double x, doubl
         switch (m_state) {
             case State::Pending: {
                 const bool held = m_held || now_ms - m_start_ms >= kHoldMs;
-                if (held && m_target != TouchTarget::Window) {
+                if (held && on_map()) {
                     m_tapped = false;
                     out.push_back({.kind = Kind::RightClick, .x = m_start_x, .y = m_start_y});
                 } else {
@@ -167,7 +190,21 @@ std::vector<TouchOutput> TouchGestures::up(std::uint64_t finger, double x, doubl
                     m_state = State::Done;
                 }
                 break;
-            case State::Pan:
+            case State::Pan: {
+                const auto [vx, vy] = speed(now_ms);
+                out.push_back({.kind = Kind::PanEnd, .x = x, .y = y, .dx = vx, .dy = vy});
+                m_state = State::Done;
+                break;
+            }
+            case State::Scroll:
+                if (first) {
+                    out.push_back({.kind = Kind::WheelEnd,
+                                   .x = m_start_x,
+                                   .y = m_start_y,
+                                   .amount = notches(speed(now_ms).second)});
+                    m_state = State::Done;
+                }
+                break;
             case State::Two:
                 // The finger left over does not go on: lifting two is never quite at once, and the
                 // map would jump.
@@ -190,11 +227,11 @@ std::vector<TouchOutput> TouchGestures::up(std::uint64_t finger, double x, doubl
 
 std::vector<TouchOutput> TouchGestures::frame(std::uint64_t now_ms) {
     std::vector<TouchOutput> out;
-    if (m_state == State::Pending && m_target == TouchTarget::Window && now_ms - m_start_ms >= kSecondFingerMs) {
+    if (m_state == State::Pending && !on_map() &&
+        now_ms - m_start_ms >= (m_target == TouchTarget::Scroll ? kPressMs : kSecondFingerMs)) {
         m_tapped = false;
         press_left(out, 1);
-    } else if (m_state == State::Pending && m_target != TouchTarget::Window && !m_held &&
-               now_ms - m_start_ms >= kHoldMs) {
+    } else if (m_state == State::Pending && on_map() && !m_held && now_ms - m_start_ms >= kHoldMs) {
         m_held = true;
         out.push_back({.kind = Kind::Hold, .x = m_start_x, .y = m_start_y});
     }

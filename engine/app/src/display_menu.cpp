@@ -125,7 +125,9 @@ std::string folder_name(std::string_view utf8) {
 
 /// The hint below the rows of a tab.
 std::string hint(const DisplayModel& model, DisplayMenu::Page page) {
-    std::string text = ui::tr(kPageHints[static_cast<std::size_t>(page)]);
+    std::string text =
+        ui::tr(page == DisplayMenu::Page::Screen && ui::steppers() ? "display.hint.screen.touch"
+                                                                   : kPageHints[static_cast<std::size_t>(page)]);
     if (page == DisplayMenu::Page::Game && (model.folder_fixed || !model.installation_changeable)) {
         text += '\n';
         text += ui::tr(model.folder_fixed ? "display.hint.folder_fixed" : "display.hint.folder_in_menu");
@@ -223,6 +225,9 @@ std::string DisplayMenu::value_text(const DisplayModel& model, Item item) {
             return ui::tr("display.size_value",
                           {std::to_string(model.window.width), std::to_string(model.window.height)});
         case Item::UiScale:
+            if (s.ui_scale == kFingerScale) {
+                return ui::tr("display.ui_fingers");
+            }
             if (s.ui_scale <= 0) {
                 return ui::tr("display.ui_auto");
             }

@@ -32,7 +32,8 @@ struct TouchBarModel {
     std::uint32_t speed = 1;
     Context context = Context::None;
     Confirm confirm = Confirm::Build;
-    bool can_confirm = true;  ///< off: nothing of what is held can be built there
+    bool panel_hidden = false;  ///< the side panel is put away
+    bool can_confirm = true;    ///< off: nothing of what is held can be built there
     bool can_rotate = false;
     bool demolishing = false;  ///< the demolish tool is in hand
     bool picking = false;      ///< the pipette is in hand
@@ -48,6 +49,7 @@ public:
         Slower,
         Faster,
         Menu,
+        Panel,
         Confirm,
         Rotate,
         Cancel,

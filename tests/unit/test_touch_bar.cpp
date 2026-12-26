@@ -174,3 +174,36 @@ TEST_CASE("pointer targets: a form's buttons switched off and its sliders keep a
     CHECK((ui::snap_to_pointer_target(20, 32, 12) == std::pair{20, 28}));
     ui::begin_pointer_targets(0, 0);
 }
+
+TEST_CASE("form: with arrows the left half of a button chooses the previous value, without them the next") {
+    ui::Form form;
+    form.cycle_button(1, ui::Rect{0, 0, 200, 20}, "Value");
+    form.cycle_button(2, ui::Rect{0, 30, 40, 20}, "Narrow");
+    form.button(3, ui::Rect{0, 60, 200, 20}, "Plain");
+    form.cycle_button(4, ui::Rect{0, 90, 200, 20}, "Own arrows", true, false);
+    const auto click = [&form](std::int32_t x, std::int32_t y) {
+        (void)form.mouse(x, y, true);
+        CHECK(form.mouse(x, y, false).has_value());
+        return form.clicked_with();
+    };
+    CHECK(click(20, 10) == ui::MouseButton::Left);
+    ui::set_steppers(true);
+    CHECK(click(20, 10) == ui::MouseButton::Right);
+    CHECK(click(180, 10) == ui::MouseButton::Left);
+    CHECK(click(5, 40) == ui::MouseButton::Left);  // no room for arrows
+    CHECK(click(20, 70) == ui::MouseButton::Left);
+    CHECK(click(20, 100) == ui::MouseButton::Left);
+    ui::set_steppers(false);
+}
+
+TEST_CASE("pointer targets: a slider is dragged, a button is not") {
+    ui::Form form;
+    form.slider(1, ui::Rect{10, 10, 200, 20}, 0.5);
+    form.button(2, ui::Rect{10, 40, 200, 20}, "Button");
+    ui::begin_pointer_targets(0, 0);
+    (void)form.mouse(0, 0, false);
+    CHECK(ui::pointer_drag_at(20, 20));
+    CHECK(!ui::pointer_drag_at(20, 50));
+    ui::begin_pointer_targets(0, 0);
+    CHECK(!ui::pointer_drag_at(20, 20));
+}

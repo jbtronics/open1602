@@ -1040,6 +1040,10 @@ int MapViewer::run_frames() {
         last = now;
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_touch.frame(*m_input, m_window->sdl_window());
+        ui::set_steppers(m_touch.used() && !m_editor);
+        if (m_hud && m_hud->take_layout_change()) {
+            lay_out();
+        }
         m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller() || m_touch.used()));
         m_input->set_original_mouse(m_options.original_mouse || m_app_settings.display.original_mouse);
         m_input->set_quick_build_hold(m_app_settings.display.quick_build);
@@ -1179,6 +1183,9 @@ void MapViewer::handle_event(const SDL_Event& original) {
             // taken for a crash. Signals are reported by termination_requested().
             std::fprintf(stderr, "quit: the window was closed\n");
             m_running = false;
+            break;
+        case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:  // a phone turned round: its camera is on the other side
+            lay_out();
             break;
         case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
             std::int32_t w = 0;
@@ -3102,6 +3109,15 @@ void MapViewer::lay_out() {
     std::int32_t w = 0;
     std::int32_t h = 0;
     m_window->output_size(w, h);
+    // What the camera's cutout leaves, in window coordinates.
+    int window_w = 0;
+    SDL_Rect safe{};
+    if (SDL_GetWindowSize(m_window->sdl_window(), &window_w, nullptr) && window_w > 0 &&
+        SDL_GetWindowSafeArea(m_window->sdl_window(), &safe)) {
+        const double pixels = static_cast<double>(w) / window_w;
+        m_hud->set_insets(static_cast<std::int32_t>(safe.x * pixels),
+                          static_cast<std::int32_t>((window_w - safe.x - safe.w) * pixels));
+    }
     const ui::Rect view =
         m_hud->layout(w, h, ui_scale_for(m_app_settings.display.ui_scale, w, h, m_window->display_scale()));
     m_camera.set_screen(view.w, view.h, m_camera.scale());

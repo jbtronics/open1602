@@ -32,6 +32,9 @@ void cover_pointer_targets(const Rect& rect) noexcept;
 /// As add_pointer_target(), for a part that is no target but keeps a finger's press to itself: a
 /// button that cannot be pressed now, a slider's track.
 void add_pointer_block(std::int32_t x, std::int32_t y, const Rect& rect);
+/// A part that is dragged (a slider): a finger moving on it does not scroll the window.
+void add_pointer_drag(std::int32_t x, std::int32_t y, const Rect& rect);
+[[nodiscard]] bool pointer_drag_at(std::int32_t x, std::int32_t y) noexcept;
 /// Where a finger's press at (x, y) counts: there, if it is on a target or a block or none is near;
 /// else the closest place of the nearest target at most `reach` pixels away.
 [[nodiscard]] std::pair<std::int32_t, std::int32_t> snap_to_pointer_target(std::int32_t x, std::int32_t y,

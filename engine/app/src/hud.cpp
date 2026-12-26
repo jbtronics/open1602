@@ -468,7 +468,7 @@ void Hud::draw_resources() {
     // Design units from the top left of the map, icons at the top, text cells ending at 30.
     const double s = m_regions.scale;
     const ui::Rect& v = m_regions.game_view;
-    const std::int32_t x0 = v.x + static_cast<std::int32_t>(5.5 * s);
+    const std::int32_t x0 = v.x + m_inset_left + static_cast<std::int32_t>(5.5 * s);
     std::vector<ui::DrawItem> items;
     const auto icon = [&](std::int32_t gfx, std::int32_t x) {
         ui::DrawItem d;
@@ -1090,6 +1090,9 @@ std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
         m_options->opened();
     }
     m_mode = mode;
+    if (mode == kModeBuild || mode == kModeOptions) {
+        show_side_panel(true);
+    }
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
         m_build->close_popup();
@@ -1112,11 +1115,25 @@ ui::Rect Hud::layout(std::int32_t width, std::int32_t height, double ui_scale) {
     // width / 1024). The frame around the map takes the interface's scale, never larger.
     m_menu_scale =
         std::min(static_cast<double>(width) / ui::kDesignWidth, static_cast<double>(height) / ui::kDesignHeight);
-    const double scale = std::isfinite(ui_scale) && ui_scale > 0.0 ? std::min(ui_scale, m_menu_scale) : m_menu_scale;
+    // For fingers it may be larger than the panel is high (kFingerScale), but not in the editor.
+    double scale = std::isfinite(ui_scale) && ui_scale > 0.0 ? ui_scale : m_menu_scale;
+    if (m_editing) {
+        scale = std::min(scale, m_menu_scale);
+    }
     m_layout_w = width;
     m_layout_h = height;
     m_layout_scale = ui_scale;
     m_regions = ui::screen_regions(width, height, scale);
+    if (!m_editing) {
+        // The panel beside a cutout, or put away beyond the edge; the map goes on under a cutout.
+        const std::int32_t panel = m_regions.side_panel.w;
+        const std::int32_t taken = m_panel_hidden ? 0 : panel + m_inset_right;
+        m_regions.side_panel.x = width - taken;
+        m_regions.side_panel.h = std::max(height, static_cast<std::int32_t>(ui::kDesignHeight * scale));
+        for (ui::Rect* below : {&m_regions.status_bar, &m_regions.tutor, &m_regions.game_view}) {
+            below->w = width - taken;
+        }
+    }
     if (m_editing && m_chrome) {
         // The editor's own frame: a wider column on the right, its own status line below the map;
         // the menu and tool bars lie over the map's top and left edge.
@@ -1127,6 +1144,9 @@ ui::Rect Hud::layout(std::int32_t width, std::int32_t height, double ui_scale) {
         m_regions.tutor = {};
         m_regions.game_view = {0, 0, width - column, height - bar};
         m_chrome->set_screen(width, height, scale);
+    }
+    if (!m_editing) {
+        place_side_panel();
     }
     m_ctrl.set_scale(scale);
     m_leist.set_scale(scale);
@@ -1146,25 +1166,25 @@ ui::Rect Hud::layout(std::int32_t width, std::int32_t height, double ui_scale) {
         m_multiplayer->set_scale(m_menu_scale);
     }
     if (m_display) {
-        m_display->set_scale(scale);
+        m_display->set_scale(window_scale(DisplayMenu::kWidth, DisplayMenu::kHeight + DisplayMenu::kGameRowH));
     }
     if (m_keys) {
-        m_keys->set_scale(scale);
+        m_keys->set_scale(std::min(scale, m_menu_scale));
     }
     if (m_chat) {
-        m_chat->set_scale(scale);
+        m_chat->set_scale(window_scale(ChatWindow::kWidth, 480));
     }
     if (m_blueprint) {
-        m_blueprint->set_scale(scale);
+        m_blueprint->set_scale(window_scale(BlueprintWindow::kWidth, BlueprintWindow::kHeight + 16));
     }
     if (m_templates) {
-        m_templates->set_scale(scale);
+        m_templates->set_scale(window_scale(TemplateWindow::kWidth, 640));
     }
     if (m_goods) {
-        m_goods->set_scale(scale);
+        m_goods->set_scale(window_scale(GoodsWindow::kWidth, GoodsWindow::kHeight));
     }
     if (m_relations) {
-        m_relations->set_scale(scale);
+        m_relations->set_scale(window_scale(RelationsWindow::kWidth, RelationsWindow::kMaxHeight));
     }
     m_end.set_scale(m_menu_scale);
     if (m_selection_panels) {
@@ -1194,6 +1214,7 @@ bool Hud::covers(std::int32_t x, std::int32_t y) const noexcept {
            (chat_open() && chat_rect().contains(x, y)) || (m_blueprint_at && blueprint_rect().contains(x, y)) ||
            (templates_open() && templates_rect().contains(x, y)) ||
            (m_touch_bar && m_touch_bar->covers(x - touch_bar_area().x, y - touch_bar_area().y)) ||
+           (!m_editing && x >= m_regions.side_panel.x) ||  // with the strip beside a cutout
            m_regions.side_panel.contains(x, y) || m_regions.status_bar.contains(x, y) ||
            (m_options_model.mission_window && m_tutor && m_regions.tutor.contains(x, y));
 }
@@ -1261,6 +1282,59 @@ void Hud::editor_command(EditorCommand command) {
     if (auto r = m_editor->command(command, m_editor_model)) {
         m_editor_requests.push_back(std::move(*r));
     }
+}
+
+double Hud::window_scale(std::int32_t w, std::int32_t h) const noexcept {
+    const ui::Rect& v = m_regions.game_view;
+    const double fit = std::min(static_cast<double>(v.w) / w, static_cast<double>(v.h) / h);
+    // Never smaller than where the whole panel fits.
+    return std::min(m_regions.scale, std::max(fit, std::min(m_menu_scale, m_regions.scale)));
+}
+
+double Hud::most_panel_scroll() const noexcept {
+    return std::max(0, m_regions.side_panel.h - m_regions.full.h);
+}
+
+void Hud::place_side_panel() {
+    const double most = most_panel_scroll();
+    double at = 0.0;
+    if (m_panel_scroll) {
+        at = *m_panel_scroll;
+    } else if (const assets::Gadget* map = m_ctrl.layout().find(kMinimap)) {
+        at = (map->pos[1] + map->size[1]) * m_regions.scale;
+    }
+    m_regions.side_panel.y = -static_cast<std::int32_t>(std::clamp(at, 0.0, most));
+}
+
+bool Hud::scroll_side_panel(std::int32_t x, std::int32_t y, double pixels) {
+    if (m_editing || m_menu_active || !m_regions.side_panel.contains(x, y)) {
+        return false;
+    }
+    const double was = m_panel_scroll.value_or(-m_regions.side_panel.y);
+    const double at = std::clamp(was - pixels, 0.0, most_panel_scroll());
+    if (at == was) {
+        return false;
+    }
+    m_panel_scroll = at;
+    place_side_panel();
+    return true;
+}
+
+void Hud::show_side_panel(bool on) {
+    if (m_panel_hidden == on) {
+        m_panel_hidden = !on;
+        m_layout_changed = true;
+    }
+}
+
+bool Hud::drags_at(std::int32_t x, std::int32_t y) const {
+    if (m_quick.is_open() || (m_editing && !m_menu_active)) {
+        return true;
+    }
+    if (m_touch_bar && m_touch_bar->covers(x - touch_bar_area().x, y - touch_bar_area().y)) {
+        return true;  // held it gives its name
+    }
+    return ui::pointer_drag_at(x, y) || (!m_menu_active && !modal() && minimap_tile(x, y).has_value());
 }
 
 ui::Rect Hud::minimap_rect() const {
@@ -1352,7 +1426,7 @@ std::int32_t unwrapped_width(const ui::Font* font, std::string_view text) {
 }  // namespace
 
 ui::Rect Hud::layout_question() {
-    const double s = m_menu_active ? m_menu_scale : m_regions.scale;
+    const double s = std::min(m_menu_scale, m_menu_active ? m_menu_scale : m_regions.scale);
     const ui::Rect& v = m_menu_active ? m_regions.full : m_regions.game_view;
     ui::Form& f = m_question_form;
     f.set_scale(s);
@@ -1484,7 +1558,7 @@ void Hud::show_keyboard(bool on) {
 }
 
 double Hud::keyboard_scale() const noexcept {
-    return m_menu_active ? m_menu_scale : m_regions.scale;
+    return std::min(m_menu_scale, m_menu_active ? m_menu_scale : m_regions.scale);
 }
 
 ui::Rect Hud::keyboard_rect() const {
@@ -1530,6 +1604,8 @@ ui::Rect Hud::chat_rect() const {
 
 ui::Rect Hud::touch_bar_area() const {
     ui::Rect area = m_regions.game_view;
+    area.x += m_inset_left;
+    area.w = std::max(0, area.w - m_inset_left - (m_panel_hidden ? m_inset_right : 0));
     if (m_options_model.mission_window && m_tutor) {
         area.h = std::max(0, std::min(area.h, m_regions.tutor.y - area.y));  // the mission's window lies below
     }
@@ -1537,7 +1613,11 @@ ui::Rect Hud::touch_bar_area() const {
 }
 
 void Hud::set_touch_bar(const TouchBarModel& model, double scale) {
+    if (!model.shown) {
+        show_side_panel(true);  // no button to bring it back
+    }
     m_touch_model = model;
+    m_touch_model.panel_hidden = m_panel_hidden;
     m_touch_model.shown = model.shown && !m_editing && !m_menu_active && !m_end_active && !modal() &&
                           !keyboard_shown() && !m_quick.is_open() && !(m_build && m_build->popup_floating());
     if (m_touch_bar) {
@@ -1885,7 +1965,7 @@ void Hud::draw_bubbles() {
 }
 
 ui::Rect Hud::help_box() const {
-    const double s = m_menu_active ? m_menu_scale : m_regions.scale;
+    const double s = std::min(m_menu_scale, m_menu_active ? m_menu_scale : m_regions.scale);
     const ui::Rect& v = m_regions.game_view;
     const auto px = [&](double d) { return static_cast<std::int32_t>(d * s); };
     // The window keeps its size from page to page: as high as the longest page.
@@ -1905,7 +1985,7 @@ ui::Rect Hud::help_box() const {
 }
 
 ui::Rect Hud::help_tab(const ui::Rect& box, std::size_t page) const {
-    const double s = m_menu_active ? m_menu_scale : m_regions.scale;
+    const double s = std::min(m_menu_scale, m_menu_active ? m_menu_scale : m_regions.scale);
     const auto px = [&](double d) { return static_cast<std::int32_t>(d * s); };
     // The tabs side by side, a gap between them, the row centred in the window.
     const auto n = static_cast<std::int32_t>(kKeyHelpPages);
@@ -1919,7 +1999,7 @@ void Hud::draw_help() {
     if (!m_help) {
         return;
     }
-    const double s = m_menu_active ? m_menu_scale : m_regions.scale;
+    const double s = std::min(m_menu_scale, m_menu_active ? m_menu_scale : m_regions.scale);
     const auto px = [&](double d) { return static_cast<std::int32_t>(d * s); };
     const ui::Rect box = help_box();
     constexpr std::uint8_t kGold = 215;
@@ -2751,6 +2831,9 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
     }
     // Black under the art where the window is larger than it.
     m_renderer->fill(m_regions.side_panel, 0);
+    if (const std::int32_t right = m_regions.side_panel.x + m_regions.side_panel.w; right < m_regions.full.w) {
+        m_renderer->fill(ui::Rect{right, 0, m_regions.full.w - right, m_regions.full.h}, 0);  // beside a cutout
+    }
     m_renderer->fill(m_regions.status_bar, 0);
     // Help text: the gadget under the mouse, else the status of the game.
     std::string status = m_status;

@@ -29,7 +29,9 @@ std::vector<Button> game_buttons(const TouchBarModel& m) {
              m.paused},
             {Action::Slower, "slower", ui::tr("touch.slower"), m.speed > 1, false},
             {Action::Faster, "faster", ui::tr("touch.faster"), true, false},
-            {Action::Menu, "menu", ui::tr("touch.menu"), true, false}};
+            {Action::Menu, "menu", ui::tr("touch.menu"), true, false},
+            {Action::Panel, "panel", ui::tr(m.panel_hidden ? "touch.panel_show" : "touch.panel_hide"), true,
+             m.panel_hidden}};
 }
 
 std::vector<Button> context_buttons(const TouchBarModel& m) {

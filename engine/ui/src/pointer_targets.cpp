@@ -15,6 +15,7 @@ struct Targets {
     std::vector<Rect> rects;
     std::vector<PointerTab> tabs;
     std::vector<Rect> blocks;
+    std::vector<Rect> drags;
     Rect covered;
 };
 
@@ -43,6 +44,7 @@ void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcep
     t.rects.clear();
     t.tabs.clear();
     t.blocks.clear();
+    t.drags.clear();
     t.covered = Rect{};
 }
 
@@ -80,6 +82,18 @@ void add_pointer_block(std::int32_t x, std::int32_t y, const Rect& rect) {
         std::ranges::find(t.blocks, on_screen) == t.blocks.end()) {
         t.blocks.push_back(on_screen);
     }
+}
+
+void add_pointer_drag(std::int32_t x, std::int32_t y, const Rect& rect) {
+    Targets& t = targets();
+    const Rect on_screen = to_screen(t, x, y, rect);
+    if (rect.w > 0 && rect.h > 0 && t.drags.size() < kMostTargets && !hidden(t, on_screen)) {
+        t.drags.push_back(on_screen);
+    }
+}
+
+bool pointer_drag_at(std::int32_t x, std::int32_t y) noexcept {
+    return std::ranges::any_of(targets().drags, [&](const Rect& r) { return r.contains(x, y); });
 }
 
 std::pair<std::int32_t, std::int32_t> snap_to_pointer_target(std::int32_t x, std::int32_t y,

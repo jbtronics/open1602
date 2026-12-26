@@ -95,12 +95,17 @@ WindowSize previous_window_size(const std::vector<WindowSize>& sizes, WindowSize
 double ui_scale_for(std::int32_t ui_scale, std::int32_t width, std::int32_t height, float display_scale) noexcept {
     const double fit = std::min(static_cast<double>(std::max(width, 1)) / ui::kDesignWidth,
                                 static_cast<double>(std::max(height, 1)) / ui::kDesignHeight);
+    const double shown =
+        std::isfinite(display_scale) && display_scale > 0.0F ? static_cast<double>(display_scale) : 1.0;
+    if (ui_scale == kFingerScale) {
+        // The panel's buttons as large as a fingertip, as far as its part below the minimap still
+        // fits (kFingerPanelH) and the map keeps the original's share of the width.
+        return std::max(fit, std::min({shown, height / kFingerPanelH, static_cast<double>(width) / ui::kDesignWidth}));
+    }
     if (ui_scale <= 0) {
         return fit;
     }
-    const double desktop =
-        std::isfinite(display_scale) && display_scale > 0.0F ? static_cast<double>(display_scale) : 1.0;
-    return std::min(fit, ui_scale / 100.0 * desktop);
+    return std::min(fit, ui_scale / 100.0 * shown);
 }
 
 std::int32_t edge_speed_at(double position) noexcept {
@@ -190,10 +195,10 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     }
     if (key == "ui_scale") {
         std::int32_t n = 0;
-        if (!read_number(value, 0, 400, n)) {
+        if (!read_number(value, kFingerScale, 400, n)) {
             return false;
         }
-        s.ui_scale = n < 50 ? 0 : n;  // anything smaller than half is automatic
+        s.ui_scale = n != kFingerScale && n < 50 ? 0 : n;  // anything smaller than half is automatic
         return true;
     }
     if (key == "free_zoom") {

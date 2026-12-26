@@ -426,8 +426,21 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
 - A tap is as inexact as a controller's pointer and has no second button at hand, so it follows the
   controller's rules (`MapInput::set_pad_points`): units are picked with some tolerance, and with units
   selected a tap where nothing can be selected orders them there.
-- A press on a window waits 70 ms for a second finger, which scrolls: otherwise every scroll would
-  begin with a click.
+- On a window or the panel one finger scrolls (two do as well), except on what is dragged itself: a
+  slider (`ui::pointer_drag_at`), the minimap, and everything in the editor. A press therefore shows
+  only after 180 ms or when the finger is lifted; otherwise every scroll would begin with a click.
+- The map and what scrolls glide on after a flick, with the finger's speed of its last 80 ms, and stop
+  at the next touch. The camera moves on without going through the mouse, which stays where it was.
+- "Interface size: for fingers" (`kFingerScale`, the default on a phone) makes the panel's buttons as
+  large as the display's density asks, so far that all of the panel below the minimap still fits. The
+  panel is then higher than the screen: it starts below the minimap and is dragged to it. Windows over
+  the map take the same scale as far as they fit it. A button on the map puts the panel away; building,
+  the settings and a selected building bring it back.
+- Buttons that go through values show an arrow at each end while fingers are used
+  (`ui::set_steppers`), as the previous value otherwise takes a right click.
+- The map goes on under a camera cutout; the panel, the figures at the top and the buttons on the map
+  keep off it (`Hud::set_insets`). SDL's safe area on Android also leaves out the edges of the back
+  gesture; `GameActivity` reports only the cutout, since that would cost a strip on both sides.
 - A finger hides what it places and is easily put wrong, and building costs money at once. So with a
   finger the tools that build, demolish or move only leave their preview on the map
   (`BuildTool::hold()`); the tick on the map gives the order. A finger takes the preview along from

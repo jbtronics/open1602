@@ -178,3 +178,46 @@ TEST_CASE("touch: a held finger is told once, and stays held") {
     CHECK(kinds(t.frame(2000 + TouchGestures::kHoldMs)) == Kinds{Kind::LeftDown});
     CHECK(t.frame(2100 + TouchGestures::kHoldMs).empty());
 }
+
+TEST_CASE("touch: one finger scrolls a window, a tap still clicks and a rest presses") {
+    TouchGestures t;  // tolerance 10: a notch every 30
+    (void)t.down(1, 100.0, 100.0, TouchTarget::Scroll, 0);
+    CHECK(t.frame(100).empty());
+    const auto begin = t.move(1, 100.0, 70.0, 110);
+    CHECK(kinds(begin) == Kinds{Kind::Wheel});
+    CHECK(begin[0].amount == -1.0);  // none of the way is lost; the finger goes up, the list too
+    CHECK(begin[0].y == 100.0);      // over what the finger was put on
+    CHECK(t.move(1, 100.0, 55.0, 150)[0].amount == -0.5);
+    const auto end = t.up(1, 100.0, 55.0, 155);
+    CHECK(kinds(end) == Kinds{Kind::WheelEnd});
+    CHECK(end[0].amount < 0.0);  // goes on the same way
+    (void)t.down(1, 100.0, 100.0, TouchTarget::Scroll, 1000);
+    CHECK(kinds(t.up(1, 100.0, 100.0, 1050)) == (Kinds{Kind::LeftDown, Kind::LeftUp}));
+    (void)t.down(1, 100.0, 100.0, TouchTarget::Scroll, 2000);
+    CHECK(kinds(t.frame(2000 + TouchGestures::kPressMs)) == Kinds{Kind::LeftDown});
+    CHECK(kinds(t.up(1, 100.0, 100.0, 2900)) == Kinds{Kind::LeftUp});  // however long: no right click
+    // Two fingers scroll as well.
+    (void)t.down(1, 100.0, 100.0, TouchTarget::Scroll, 3000);
+    (void)t.down(2, 200.0, 100.0, TouchTarget::Scroll, 3010);
+    CHECK(kinds(t.move(1, 100.0, 40.0, 3050)) == Kinds{Kind::Wheel});
+}
+
+TEST_CASE("touch: a map let go in motion has the finger's last speed, at rest or by two fingers none") {
+    TouchGestures t;
+    const auto drag = [&t](std::uint64_t ms, std::uint64_t rest) {
+        (void)t.down(1, 100.0, 100.0, TouchTarget::Map, ms);
+        for (int i = 1; i <= 5; ++i) {
+            (void)t.move(1, 100.0 + 20.0 * i, 100.0, ms + static_cast<std::uint64_t>(10 * i));
+        }
+        return t.up(1, 200.0, 100.0, ms + 50 + rest).back();
+    };
+    const auto flick = drag(0, 5);
+    CHECK(flick.kind == Kind::PanEnd);
+    CHECK(flick.dx == 2.0);
+    CHECK(flick.dy == 0.0);
+    CHECK(drag(1000, 200).dx == 0.0);
+    (void)t.down(1, 100.0, 100.0, TouchTarget::Map, 2000);
+    (void)t.down(2, 200.0, 100.0, TouchTarget::Map, 2005);
+    (void)t.move(1, 150.0, 100.0, 2020);
+    CHECK(t.up(1, 150.0, 100.0, 2025).back().dx == 0.0);
+}

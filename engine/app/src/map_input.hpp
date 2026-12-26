@@ -27,6 +27,7 @@
 #include "game_state.hpp"
 #include "hud.hpp"
 #include "map_gestures.hpp"
+#include "touch_gestures.hpp"
 #include "zoom_graphics.hpp"
 
 #include "annokit/platform/window.hpp"
@@ -203,7 +204,7 @@ public:
     [[nodiscard]] bool over_map(double x, double y) const;
     /// Every frame: the controller moved the pointer last, not a mouse. Then clicks are less exact
     /// (click_unit_at), what a click would pick shows, and A also orders.
-    void set_pad_points(bool on) noexcept;
+    void set_pad_points(bool on, bool finger = false) noexcept;
     /// What A would pick on the map now, for the map to show: a unit, or a building's tile (its origin).
     struct PadHover {
         std::optional<ui::UnitRef> unit;
@@ -222,6 +223,10 @@ public:
     /// The left button dragged over the map draws or picks a place there (a building tool, the
     /// editor), so a finger must not move the map instead.
     [[nodiscard]] bool draws_on_map() const noexcept;
+    /// What a finger put on (x, y), output pixels, does.
+    [[nodiscard]] TouchTarget touch_target(double x, double y);
+    /// The map moves on by (dx, dy) output pixels after a finger let it go.
+    void glide(double dx, double dy);
     /// What the buttons for fingers show now (touch_bar.hpp), `shown` left to the caller;
     /// `can_confirm`: something of what is held can be done there.
     [[nodiscard]] TouchBarModel touch_bar(bool can_confirm) const;

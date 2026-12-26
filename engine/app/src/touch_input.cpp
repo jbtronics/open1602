@@ -13,12 +13,14 @@ namespace o1602::app {
 
 namespace {
 
-/// How far a finger may slip and still count as still, at a display scale of 1.
-constexpr double kTouchTolerance = 10.0;
 /// The ring around a held finger, at a display scale of 1: it shows beside a fingertip.
 constexpr double kHoldRadius = 34.0;
 constexpr double kHoldWidth = 3.0;
 constexpr std::uint64_t kHoldRingMs = 450;
+/// A glide loses two thirds of its speed in this time, and ends below this speed (of a display
+/// scale of 1, in units a millisecond).
+constexpr double kGlideMs = 325.0;
+constexpr double kGlideLeast = 0.03;
 /// GameActivity.HOLD: the phone gives the short buzz of a long press.
 [[maybe_unused]] constexpr Uint32 kHoldMessage = 0x8000;
 
@@ -108,25 +110,45 @@ bool TouchInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* win
     const double y = static_cast<double>(event.tfinger.y) * h;
     const double pixels = density(window);
     const std::uint64_t finger = event.tfinger.fingerID;
+    const std::uint64_t ms = SDL_NS_TO_MS(event.tfinger.timestamp);  // several come in one frame
     if (event.type == SDL_EVENT_FINGER_DOWN) {
         m_used = true;
         m_gestures.set_tolerance(kTouchTolerance *
                                  std::max(static_cast<double>(SDL_GetWindowDisplayScale(window)), 1.0) / pixels);
-        const TouchTarget target = input.window_takes_input() || !input.over_map(x * pixels, y * pixels)
-                                       ? TouchTarget::Window
-                                   : input.draws_on_map() ? TouchTarget::Draw
-                                                          : TouchTarget::Map;
-        apply(m_gestures.down(finger, x, y, target, now_ms()), input, window);
+        m_glide.reset();
+        const TouchTarget target = input.touch_target(x * pixels, y * pixels);
+        apply(m_gestures.down(finger, x, y, target, ms), input, window);
     } else if (event.type == SDL_EVENT_FINGER_MOTION) {
-        apply(m_gestures.move(finger, x, y, now_ms()), input, window);
+        apply(m_gestures.move(finger, x, y, ms), input, window);
     } else {
-        apply(m_gestures.up(finger, x, y, now_ms()), input, window);
+        apply(m_gestures.up(finger, x, y, ms), input, window);
     }
     return true;
 }
 
 void TouchInput::frame(MapInput& input, SDL_Window* window) {
     apply(m_gestures.frame(now_ms()), input, window);
+    if (!m_glide) {
+        return;
+    }
+    const std::uint64_t now = now_ms();
+    const double ms = static_cast<double>(now - std::min(now, m_glide->ms));
+    m_glide->ms = now;
+    TouchOutput& by = m_glide->by;
+    if (by.kind == TouchOutput::Kind::PanEnd) {
+        const double pixels = density(window);
+        input.glide(by.dx * ms * pixels, by.dy * ms * pixels);
+    } else {
+        apply({{.kind = TouchOutput::Kind::Wheel, .x = by.x, .y = by.y, .amount = by.amount * ms}}, input, window);
+    }
+    const double left = std::exp(-ms / kGlideMs);
+    by.dx *= left;
+    by.dy *= left;
+    by.amount *= left;
+    const double least = kGlideLeast * std::max(static_cast<double>(SDL_GetWindowDisplayScale(window)), 1.0);
+    if (std::hypot(by.dx, by.dy) < least && std::abs(by.amount) * kTouchTolerance * TouchGestures::kWheelStep < least) {
+        m_glide.reset();
+    }
 }
 
 void TouchInput::apply(const std::vector<TouchOutput>& outputs, MapInput& input, SDL_Window* window) {
@@ -148,6 +170,14 @@ void TouchInput::apply(const std::vector<TouchOutput>& outputs, MapInput& input,
             case TouchOutput::Kind::PanEnd:
                 // The middle button drags the map at once and has no click of its own.
                 push(button_event(window, o, SDL_BUTTON_MIDDLE, o.kind == TouchOutput::Kind::PanBegin));
+                if (o.kind == TouchOutput::Kind::PanEnd && std::hypot(o.dx, o.dy) > 0.0) {
+                    m_glide = Glide{o, now_ms()};
+                }
+                break;
+            case TouchOutput::Kind::WheelEnd:
+                if (o.amount != 0.0) {
+                    m_glide = Glide{o, now_ms()};
+                }
                 break;
             case TouchOutput::Kind::Hold:
                 m_hold = Hold{o.x, o.y, now_ms()};

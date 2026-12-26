@@ -42,6 +42,12 @@ private:
         std::uint64_t ms = 0;
     };
     std::optional<Hold> m_hold;
+    /// What a finger let go in motion goes on moving, slower and slower, until another touches.
+    struct Glide {
+        TouchOutput by;  ///< PanEnd or WheelEnd, its speed as it is now
+        std::uint64_t ms = 0;
+    };
+    std::optional<Glide> m_glide;
 };
 
 }  // namespace o1602::app

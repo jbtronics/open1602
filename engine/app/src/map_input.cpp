@@ -815,11 +815,11 @@ bool MapInput::over_map(double x, double y) const {
     return !m_hud || (m_hud->game_view().contains(px, py) && !m_hud->covers(px, py));
 }
 
-void MapInput::set_pad_points(bool on) noexcept {
+void MapInput::set_pad_points(bool on, bool finger) noexcept {
     m_pad_points = on;
     if (m_hud) {
         const PadPlace place = pad_place();
-        m_hud->set_pad_steps(on && (place == PadPlace::Window || place == PadPlace::Popup));
+        m_hud->set_pad_steps(on && !finger && (place == PadPlace::Window || place == PadPlace::Popup));
     }
 }
 
@@ -1446,6 +1446,31 @@ void MapInput::handle_event(const SDL_Event& original) {
     }
 }
 
+TouchTarget MapInput::touch_target(double x, double y) {
+    if (!window_takes_input() && over_map(x, y)) {
+        return draws_on_map() ? TouchTarget::Draw : TouchTarget::Map;
+    }
+    if (!m_hud) {
+        return TouchTarget::Window;
+    }
+    // The windows tell what lies there once the pointer is there.
+    const auto px = static_cast<std::int32_t>(x);
+    const auto py = static_cast<std::int32_t>(y);
+    if (!m_left_down && !m_hud->quick_build_open()) {
+        ui::begin_pointer_targets(px, py);
+        if (const auto a = m_hud->mouse(px, py, false)) {
+            m_host.apply_hud(*a);
+        }
+    }
+    return m_hud->drags_at(px, py) ? TouchTarget::Window : TouchTarget::Scroll;
+}
+
+void MapInput::glide(double dx, double dy) {
+    if (!window_takes_input()) {
+        m_camera.scroll(-dx, -dy);
+    }
+}
+
 bool MapInput::grab_held() {
     const auto held = m_tool.held();
     const auto finger = tool_tile_at_mouse();
@@ -1569,6 +1594,11 @@ void MapInput::touch_action(TouchBar::Action action) {
             break;
         case Action::Menu:
             m_host.open_game_menu();
+            break;
+        case Action::Panel:
+            if (m_hud) {
+                m_hud->show_side_panel(!m_hud->side_panel_shown());
+            }
             break;
         case Action::Confirm:
             if (const auto spot = m_tool.held()) {
@@ -2021,8 +2051,17 @@ void MapInput::dispatch(const SDL_Event& event) {
                 }
                 break;
             }
+            const bool finger = event.wheel.which == SDL_TOUCH_MOUSEID;
             if (m_hud && m_hud->covers(static_cast<std::int32_t>(event.wheel.mouse_x),
                                        static_cast<std::int32_t>(event.wheel.mouse_y))) {
+                // The panel larger than the screen first, then the list on it.
+                if (finger &&
+                    m_hud->scroll_side_panel(static_cast<std::int32_t>(event.wheel.mouse_x),
+                                             static_cast<std::int32_t>(event.wheel.mouse_y),
+                                             static_cast<double>(y) * kTouchTolerance * TouchGestures::kWheelStep *
+                                                 static_cast<double>(m_window.display_scale()))) {
+                    break;
+                }
                 // Over the side panel a list scrolls (FB-6), whole notches as the table above.
                 const float rest = m_wheel_rest + y;
                 const auto notches = static_cast<std::int32_t>(rest);
@@ -2030,6 +2069,9 @@ void MapInput::dispatch(const SDL_Event& event) {
                                        static_cast<std::int32_t>(event.wheel.mouse_y), notches)) {
                     m_wheel_rest = rest - static_cast<float>(notches);
                     break;
+                }
+                if (finger) {
+                    break;  // a finger that slips on a window does not zoom the map behind it
                 }
             }
             if (y != 0.0F) {

@@ -290,6 +290,9 @@ void Panel::add_targets(std::int32_t x, std::int32_t y) const {
                 add_pointer_block(x, y, part);
             } else {
                 add_pointer_target(x, y, part);
+                if (g.slider) {
+                    add_pointer_drag(x, y, part);
+                }
             }
         }
     }

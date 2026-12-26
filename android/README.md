@@ -23,10 +23,10 @@ USB: `game` holds the game's files, `user` the savegames, settings, mods and `op
 |---|---|---|
 | Tap | select; with units selected, order them there; with a building tool, place the preview | click; just beside a button counts for it |
 | Double tap | all units of the same kind on screen | |
-| Drag | move the map; with a building tool, draw (a road, a field) | drag (sliders) |
+| Drag, flick | move the map, which glides on; with a building tool, draw (a road, a field) | scroll; sliders and the minimap are dragged |
 | Hold (a ring shows, the phone buzzes), then let go | right click: an order, or put the preview or the tool away | |
 | Hold, then drag | selection rectangle | |
-| Two fingers | move and zoom the map | scroll a list |
+| Two fingers | move and zoom the map | scroll |
 
 With a building tool nothing is built until you tap the **green tick**: the building, road or field stays on the
 map as a preview. Drag it to move it (a road, a field or a row of houses moves its end; a tap elsewhere

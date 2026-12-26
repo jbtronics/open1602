@@ -14,6 +14,8 @@ namespace {
 
 constexpr std::int32_t kBorder = 2;  ///< frame width, design units
 constexpr std::int32_t kPadding = kTextPadding;
+constexpr std::int32_t kStepW = 32;  // the arrows at the ends of a button that goes through values
+bool g_steppers = false;
 constexpr std::int32_t kIconMargin = 5;  // between a button's frame and its picture
 constexpr std::int32_t kBox = 18;        ///< the box of a check box
 constexpr double kFallbackText = 18;     ///< text height without a font
@@ -236,6 +238,18 @@ void Form::button(Id id, Rect r, std::string text, bool enabled, bool selected) 
     m_widgets.push_back(std::move(w));
 }
 
+void set_steppers(bool on) noexcept {
+    g_steppers = on;
+}
+
+bool steppers() noexcept {
+    return g_steppers;
+}
+
+bool Form::stepped(const Widget& w) noexcept {
+    return g_steppers && w.arrows && w.enabled && w.rect.w >= 4 * kStepW;
+}
+
 void Form::icon_button(Id id, Rect r, std::optional<std::int32_t> sprite, std::string text, bool enabled,
                        bool selected) {
     button(id, r, std::move(text), enabled, selected);
@@ -247,9 +261,10 @@ void Form::tab(Id id, Rect r, std::string text, bool selected, bool enabled) {
     m_widgets.back().tab = true;
 }
 
-void Form::cycle_button(Id id, Rect r, std::string text, bool enabled) {
+void Form::cycle_button(Id id, Rect r, std::string text, bool enabled, bool arrows) {
     button(id, r, std::move(text), enabled);
     m_widgets.back().cycles = true;
+    m_widgets.back().arrows = arrows;
 }
 
 void Form::field(Id id, Rect r, const std::string& text, bool secret) {
@@ -357,10 +372,13 @@ std::optional<Form::Id> Form::hit(std::int32_t x, std::int32_t y, MouseButton bu
 void Form::add_targets(std::int32_t x, std::int32_t y) const {
     for (const Widget& w : m_widgets) {
         if (w.id >= 0 && (!w.enabled || w.kind == Widget::Kind::Slider)) {
-            add_pointer_block(
-                x, y,
-                Rect{static_cast<std::int32_t>(w.rect.x * m_scale), static_cast<std::int32_t>(w.rect.y * m_scale),
-                     static_cast<std::int32_t>(w.rect.w * m_scale), static_cast<std::int32_t>(w.rect.h * m_scale)});
+            const Rect all{static_cast<std::int32_t>(w.rect.x * m_scale), static_cast<std::int32_t>(w.rect.y * m_scale),
+                           static_cast<std::int32_t>(w.rect.w * m_scale),
+                           static_cast<std::int32_t>(w.rect.h * m_scale)};
+            add_pointer_block(x, y, all);
+            if (w.enabled) {
+                add_pointer_drag(x, y, all);
+            }
         }
         if (w.id >= 0 && w.enabled) {
             Rect part = w.rect;
@@ -408,6 +426,10 @@ std::optional<Form::Id> Form::mouse(std::int32_t x, std::int32_t y, bool down, M
     m_released = pressed.has_value();
     if (pressed && under && *pressed == *under) {
         m_clicked_with = button;
+        const auto w = std::ranges::find(m_widgets, *under, &Widget::id);
+        if (w != m_widgets.end() && stepped(*w) && x / m_scale < w->rect.x + w->rect.w / 2.0) {
+            m_clicked_with = MouseButton::Right;  // on its left arrow
+        }
         return under;
     }
     return std::nullopt;
@@ -561,7 +583,15 @@ std::vector<DrawItem> Form::draw(const std::array<const Font*, kFontSlots>& font
                     picture.gfx = *w.sprite;
                     out.push_back(std::move(picture));
                 } else {
-                    text(w.rect, w.text, Align::Centre, faded ? m_style.dim : w.on ? m_style.heading : m_style.text);
+                    const std::int32_t ink = faded ? m_style.dim : w.on ? m_style.heading : m_style.text;
+                    Rect in = w.rect;
+                    if (stepped(w)) {
+                        text(Rect{in.x, in.y, kStepW, in.h}, "<", Align::Centre, m_style.heading);
+                        text(Rect{in.x + in.w - kStepW, in.y, kStepW, in.h}, ">", Align::Centre, m_style.heading);
+                        in.x += kStepW - kPadding;
+                        in.w -= 2 * (kStepW - kPadding);
+                    }
+                    text(in, w.text, Align::Centre, ink);
                 }
                 if (!w.enabled && !faded) {
                     raster(w.rect);

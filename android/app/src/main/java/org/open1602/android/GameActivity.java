@@ -6,9 +6,12 @@ import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.os.Process;
 import android.view.HapticFeedbackConstants;
+import android.view.DisplayCutout;
 import android.view.View;
+import android.view.WindowInsets;
 
 import org.libsdl.app.SDLActivity;
+import org.libsdl.app.SDLSurface;
 
 import java.io.File;
 
@@ -38,6 +41,34 @@ public class GameActivity extends SDLActivity {
         if (wifi != null) {
             networkGames = wifi.createMulticastLock("open1602");
             networkGames.setReferenceCounted(false);
+        }
+    }
+
+    @Override
+    protected SDLSurface createSDLSurface(Context context) {
+        return new GameSurface(context);
+    }
+
+    /**
+     * SDL's safe area leaves out the edges where the system's gestures begin as well, a finger's
+     * width on both sides; the game only has to keep off the camera.
+     */
+    private static final class GameSurface extends SDLSurface {
+        GameSurface(Context context) {
+            super(context);
+        }
+
+        @Override
+        public WindowInsets onApplyWindowInsets(View view, WindowInsets insets) {
+            WindowInsets rest = super.onApplyWindowInsets(view, insets);
+            DisplayCutout cutout = insets.getDisplayCutout();
+            if (cutout == null) {
+                onNativeInsetsChanged(0, 0, 0, 0);
+            } else {
+                onNativeInsetsChanged(cutout.getSafeInsetLeft(), cutout.getSafeInsetRight(),
+                        cutout.getSafeInsetTop(), cutout.getSafeInsetBottom());
+            }
+            return rest;
         }
     }
 

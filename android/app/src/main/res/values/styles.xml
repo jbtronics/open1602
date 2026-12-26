@@ -6,8 +6,9 @@
         <item name="android:colorAccent">#D9B45B</item>
     </style>
     <style name="Theme.Open1602.Game">
+        <!-- The map goes on beside the camera; the interface keeps off it (GameActivity). -->
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowFullscreen">true</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
     </style>
 </resources>
