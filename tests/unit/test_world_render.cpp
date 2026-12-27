@@ -293,6 +293,26 @@ TEST_CASE("world renderer: in winter the islands of the southern half are drawn 
     CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
 }
 
+TEST_CASE("weather over the land in view: an island with a drought keeps the rain away, one out of view does not") {
+    sim::World world;
+    REQUIRE(world.add_island(make_island(10, 20, 2, 2)).ok());
+    REQUIRE(world.add_island(make_island(30, 300, 2, 2)).ok());
+    world.island(1).drought.strength = 1;  // the last trace of one
+    render::LandWeather seen;
+    seen.add(world, 0, 0);                           // open sea
+    seen.add(world, world.width(), world.height());  // off the map
+    CHECK(seen.land == 0);
+    seen.add(world, 10, 20);
+    CHECK(seen.land == 1);
+    CHECK(seen.snow_free == 0);
+    CHECK(!seen.drought);
+    seen.add(world, 30, 300);
+    seen.add(world, 10, 20);
+    CHECK(seen.land == 3);
+    CHECK(seen.snow_free == 1);
+    CHECK(seen.drought);
+}
+
 TEST_CASE("river holes: a transparent pixel in a river's ground takes the colour beside it, nothing else") {
     // 64 x 40, the ground at the bottom under 8 rows; red 200, a hole two pixels wide; 3 the meadow.
     class Holed final : public render::SpriteSource {
@@ -748,12 +768,104 @@ TEST_CASE("world renderer: covered land gets one border in its own colour around
         if (c.sprite == render::DrawCommand::kOverlayOutline) {
             const bool shadow = c.tint.b == render::kCoverageShadow.b;
             CHECK((shadow || c.tint.b == render::kCoverageOutline.b));
+            CHECK(c.solid_rows == (shadow ? 1 : render::kCoverageRows));
+            CHECK((!shadow || edges == 0));  // the whole rim lies under the line
             (shadow ? shadows : edges) += static_cast<std::size_t>(std::popcount(static_cast<unsigned>(c.edges)));
         }
     }
     CHECK(expected > 0);
     CHECK(edges == expected);
-    CHECK(shadows == expected);  // the darker dashes below each edge
+    CHECK(shadows == 2 * expected);  // the darker rim above and below each edge
+}
+
+TEST_CASE("world renderer: the border of covered land runs on without a gap where the ground rises (all rotations)") {
+    const auto table = make_table();
+    sim::World world(24, 34);  // small, for the pictures
+    auto island = make_island(5, 15, 12, 12);
+    for (std::int32_t y = 0; y < 12; y += 4) {  // raised land here and there, sea level between
+        for (std::int32_t x = 0; x < 12; x += 4) {
+            REQUIRE(island.map.place(*table.by_id(20100), x, y, 0, 0, 0, 0).ok());
+        }
+    }
+    REQUIRE(world.add_island(std::move(island)).ok());
+    const render::AnimationClock clock(table);
+    sim::Catchment area;
+    area.centre = sim::TilePos{11, 21};
+    area.radius = 4;
+    render::TileLighting lighting = render::TileLighting::territory(0);
+    lighting.cover(area);
+    // Separate pieces the blue line falls into on the picture.
+    const auto pieces = [](const std::vector<render::DrawCommand>& commands, const render::Viewport& all) {
+        render::RgbaImage image;
+        image.width = static_cast<std::uint32_t>(all.width);
+        image.height = static_cast<std::uint32_t>(all.height);
+        image.pixels.assign(std::size_t{image.width} * image.height * 4, 0);
+        render::blit_draw_list(commands, render::SpriteAtlas{}, image, all.left, all.top);
+        std::vector<bool> open(std::size_t{image.width} * image.height);
+        for (std::size_t i = 0; i < open.size(); ++i) {
+            open[i] = image.pixels[i * 4 + 2] >= render::kCoverageOutline.a;
+        }
+        const std::size_t w = image.width;  // the line keeps clear of the picture's edges
+        std::size_t n = 0;
+        std::vector<std::size_t> todo;
+        for (std::size_t i = 0; i < open.size(); ++i) {
+            if (!open[i]) {
+                continue;
+            }
+            ++n;
+            open[i] = false;
+            todo.push_back(i);
+            while (!todo.empty()) {
+                const std::size_t at = todo.back();
+                todo.pop_back();
+                for (const std::size_t next : {at - 1, at + 1, at - w, at + w}) {
+                    if (next < open.size() && open[next]) {
+                        open[next] = false;
+                        todo.push_back(next);
+                    }
+                }
+            }
+        }
+        return n;
+    };
+    for (const render::Zoom zoom : {render::Zoom::Large, render::Zoom::Medium, render::Zoom::Small}) {
+        for (std::uint8_t rotation = 0; rotation < 4; ++rotation) {
+            render::WorldView view;
+            view.zoom = zoom;
+            view.rotation = rotation;
+            view = render::fit_view(view, world);
+            render::Viewport all;
+            render::world_pixel_size(view, all.width, all.height);
+            render::WorldLayers layers;
+            layers.extent = render::SpriteExtent{64, 32};
+            layers.lighting = &lighting;
+            std::vector<render::DrawCommand> commands;
+            render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+            CHECK(pieces(commands, all) == 1);
+        }
+    }
+}
+
+TEST_CASE("world renderer: an outline is dashed one pixel high, or solid as high as asked") {
+    render::DrawCommand c{render::DrawCommand::kOverlayOutline, 0, 16, assets::Rgba{0, 0, 255, 100}, 32};
+    c.edges = render::DrawCommand::kTopLeft | render::DrawCommand::kBottomRight;
+    const auto lit = [&] {
+        render::RgbaImage image;
+        image.width = 32;
+        image.height = 24;
+        image.pixels.assign(std::size_t{32} * 24 * 4, 0);
+        render::blit_draw_list({c}, render::SpriteAtlas{}, image, 0, 0);
+        std::size_t n = 0;
+        for (std::size_t i = 2; i < image.pixels.size(); i += 4) {
+            n += image.pixels[i] == 100 ? 1U : 0U;  // its opacity over black
+        }
+        return n;
+    };
+    CHECK(lit() == 16);  // 8 of the 16 rows, two pixels each
+    c.solid_rows = 3;
+    CHECK(lit() == 96);  // all 16 rows, 2 x 3 pixels each
+    c.y = 1;             // cut off at the top of the picture: 3 + 2 + 1 rows are left
+    CHECK(lit() == 12);
 }
 
 TEST_CASE("world renderer: another player's land gets a dotted border while building (History Edition)") {

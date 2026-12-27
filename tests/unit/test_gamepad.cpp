@@ -90,14 +90,14 @@ TEST_CASE("gamepad: a trigger is a button pulled past half and let go below a th
     CHECK(pad.trigger(true, 0.4, KeyContext::General, 0).empty());
     auto out = pad.trigger(true, 0.6, KeyContext::General, 0, app::PadPlace::Window);
     REQUIRE(out.size() == 1);
-    CHECK(out[0].action == KeyAction::ZoomIn);
+    CHECK(out[0].direction == PadDirection::Right);
     CHECK(pad.trigger(true, 0.4, KeyContext::General, 0).empty());  // still held
     CHECK(pad.trigger(true, 0.2, KeyContext::General, 0).empty());  // let go: a key needs no release
     out = pad.trigger(true, 0.9, KeyContext::General, 0, app::PadPlace::Window);
     REQUIRE(out.size() == 1);
     out = pad.trigger(false, 1.0, KeyContext::General, 0, app::PadPlace::Window);
     REQUIRE(out.size() == 1);
-    CHECK(out[0].action == KeyAction::ZoomOut);
+    CHECK(out[0].direction == PadDirection::Left);
 }
 
 TEST_CASE("gamepad: the dead zone, the pointer's speed and the fraction kept") {
@@ -419,12 +419,6 @@ TEST_CASE("gamepad: a trigger held zooms evenly until let go, a short pull by a 
     CHECK(std::abs(pad.frame(100, 720).zoom - 1.0) < 1e-9);
     (void)pad.trigger(false, 0.0, KeyContext::General, 0);
     CHECK(pad.frame(16, 720).zoom == 0.0);
-
-    // In a window the trigger is a plain key.
-    const auto out = pad.trigger(true, 1.0, KeyContext::General, 0, app::PadPlace::Window);
-    REQUIRE(out.size() == 1);
-    CHECK(out[0].action == KeyAction::ZoomIn);
-    CHECK(pad.frame(100, 720).zoom == 0.0);
 }
 
 TEST_CASE("gamepad: in a window RB and LB tapped turn the tabs, unless RB clicks") {
@@ -447,6 +441,23 @@ TEST_CASE("gamepad: in a window RB and LB tapped turn the tabs, unless RB clicks
     out = pad.button(PadButton::RightShoulder, true, KeyContext::General, 0, PadPlace::Window);
     REQUIRE(out.size() == 1);
     CHECK(out[0].kind == PadOutput::Kind::MouseDown);
+}
+
+TEST_CASE("gamepad: in a window a zoom button turns to its next value, over the map it zooms") {
+    using app::PadPlace;
+    app::GamepadMapper pad;
+    auto out = pad.trigger(true, 1.0, KeyContext::General, 0, PadPlace::Window);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Turn);
+    CHECK(out[0].direction == PadDirection::Right);
+    CHECK(pad.frame(100, 1000, PadPlace::Window).zoom == 0.0);
+    CHECK(pad.trigger(true, 0.0, KeyContext::General, 50, PadPlace::Window).empty());
+    out = pad.trigger(false, 1.0, KeyContext::General, 100, PadPlace::Window);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].direction == PadDirection::Left);
+    (void)pad.trigger(false, 0.0, KeyContext::General, 150, PadPlace::Window);
+    CHECK(pad.trigger(true, 1.0, KeyContext::General, 200).empty());
+    CHECK(pad.frame(100, 1000).zoom < 0.0);
 }
 
 TEST_CASE("gamepad: a form's tabs, the next and the one before round at the ends") {

@@ -326,7 +326,7 @@ TEST_CASE("diplomacy: a computer minds others' cities on its small islands and t
     CHECK(mood() == -400);
 }
 
-TEST_CASE("diplomacy: alliances between players at peace, ended by war (Open1602)") {
+TEST_CASE("diplomacy: alliances between players at peace (Open1602)") {
     sim::World world(64, 64);
     world.set_players(original_players());
     using Order = sim::DiplomacyOrder;
@@ -368,15 +368,15 @@ TEST_CASE("diplomacy: alliances between players at peace, ended by war (Open1602
     CHECK(notices[0].from == 0);
     CHECK(notices[0].against == 2);
 
-    // War between allies ends the alliance; no alliance at war.
-    CHECK(sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Peace, Treaty::None}));
-    CHECK(!d.allied(0, 1));
-    CHECK(d.relation(0, 1).alliance == Treaty::None);
+    // No war on an ally, only a message; no alliance at war.
+    CHECK(!sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Peace, Treaty::None}));
+    CHECK(d.allied(0, 1));
     notices = d.take_notices();
-    CHECK(std::any_of(notices.begin(), notices.end(), [](const sim::DiplomacyNotice& n) {
-        return n.kind == Kind::AllianceEnded && n.to == 0 && n.from == 1;
-    }));
-    CHECK(!sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::Offered}));
+    REQUIRE(notices.size() == 1);
+    CHECK(notices[0].kind == Kind::WarBarred);
+    CHECK(notices[0].to == 1);
+    CHECK(notices[0].from == 0);
+    CHECK(!sim::apply_diplomacy(world, Order{0, 2, Order::Kind::Alliance, Treaty::Offered}));
 
     // Ending an alliance leaves the peace.
     CHECK(sim::apply_diplomacy(world, Order{0, 3, Order::Kind::Alliance, Treaty::Offered}));
@@ -400,4 +400,104 @@ TEST_CASE("diplomacy: an alliance offer is no friendly gesture (Open1602)") {
     CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::Offered}));
     CHECK(gestures() == 0);
     CHECK(d.mood(world, 1, 0, 0, world.time_ms()) == 0);
+}
+
+TEST_CASE("diplomacy: a computer's trust grows with peace and trade and falls with broken treaties (Open1602)") {
+    sim::World world(64, 64);
+    auto players = original_players();
+    players[1].role = sim::PlayerRole::Computer;
+    world.set_players(players);
+    sim::Diplomacy& d = world.diplomacy();
+    using Order = sim::DiplomacyOrder;
+    const auto trust = [&] { return d.relation(1, 0).trust; };
+    const auto minute = [&] {
+        for (int i = 0; i < 12; ++i) {
+            d.grow_trust(world);
+        }
+    };
+    d.relation(1, 0).trade_mood = 1000;
+    minute();
+    CHECK(trust() == 0);  // no trade treaty
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Trade, Treaty::Offered}));
+    CHECK(sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Trade, Treaty::Signed}));
+    minute();
+    CHECK(trust() == sim::kTrustPoint);
+    d.relation(1, 0).trade_mood = 0;
+    minute();
+    CHECK(trust() == sim::kTrustPoint);  // no trade
+    CHECK(d.relation(0, 1).trust == 0);  // a person decides for themselves
+
+    Order gold{0, 1, Order::Kind::Tribute};
+    gold.gold = 1000;
+    world.player(0)->money = 1000;
+    CHECK(sim::apply_diplomacy(world, gold));
+    CHECK(trust() == sim::kTrustPoint);
+
+    d.relation(1, 0).trust = sim::kTrustMax;
+    d.relation(1, 0).trade_mood = 1000;
+    minute();
+    CHECK(trust() == sim::kTrustMax);
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Trade, Treaty::None}));
+    CHECK(trust() == 90 * sim::kTrustPoint);
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::Offered}));
+    CHECK(sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Alliance, Treaty::Signed}));
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::None}));
+    CHECK(trust() == 45 * sim::kTrustPoint);
+    world.set_time_ms(sim::kTruceMs + 1);
+    CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Peace, Treaty::None}));
+    CHECK(trust() == 0);
+}
+
+TEST_CASE("diplomacy: the trust a computer wants of an ally rises with the difficulty (Open1602)") {
+    sim::World world(64, 64);
+    auto settings = world.game_settings();
+    for (std::uint8_t level = 0; level < 4; ++level) {
+        settings.difficulty = level;
+        world.set_game_settings(settings);
+        CHECK(sim::alliance_trust(world) == (20U + 10U * level) * sim::kTrustPoint);
+    }
+}
+
+TEST_CASE("diplomacy: after an alliance comes a truce, and war soon after breaks one's word (Open1602)") {
+    using Order = sim::DiplomacyOrder;
+    using Kind = sim::DiplomacyNotice::Kind;
+    enum class War { Early, Late, ByTheOther };
+    for (const War war : {War::Early, War::Late, War::ByTheOther}) {
+        sim::World world(64, 64);
+        world.set_players(original_players());
+        sim::Diplomacy& d = world.diplomacy();
+        world.set_time_ms(1'000'000);
+        CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::Offered}));
+        CHECK(sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Alliance, Treaty::Signed}));
+        d.relation(2, 0).trust = 800;
+        d.relation(2, 1).trust = 800;
+        CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Alliance, Treaty::None}));
+        // Neither can attack during the truce.
+        world.set_time_ms(1'000'000 + sim::kTruceMs - 1);
+        CHECK(!sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Peace, Treaty::None}));
+        CHECK(!sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Peace, Treaty::None}));
+        CHECK(!d.hostile(0, 1));
+        world.set_time_ms(1'000'000 + (war == War::Late ? sim::kWordMs : sim::kTruceMs));
+        (void)d.take_notices();
+        const sim::PlayerId attacker = war == War::ByTheOther ? 1 : 0;
+        const auto other = static_cast<sim::PlayerId>(1 - attacker);
+        CHECK(sim::apply_diplomacy(world, Order{attacker, other, Order::Kind::Peace, Treaty::None}));
+        CHECK(d.hostile(0, 1));
+        const bool broken = war == War::Early;
+        const auto notices = d.take_notices();
+        CHECK(std::count_if(notices.begin(), notices.end(), [&](const sim::DiplomacyNotice& n) {
+                  return n.kind == Kind::WordBroken && n.from == 0 && n.against == 1;
+              }) == (broken ? 4 : 0));
+        CHECK(d.word_broken(0, world.time_ms()) == broken);
+        CHECK(!d.word_broken(1, world.time_ms()));
+        CHECK(d.relation(2, 0).trust == (broken ? 400U : 800U));
+        CHECK(d.relation(2, 1).trust == 800);
+        world.set_time_ms(world.time_ms() + sim::kWordBrokenMs);
+        CHECK(!d.word_broken(0, world.time_ms()));
+        // The word was broken once: war after a new peace is a war like any other.
+        CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Peace, Treaty::Offered}));
+        CHECK(sim::apply_diplomacy(world, Order{1, 0, Order::Kind::Peace, Treaty::Signed}));
+        CHECK(sim::apply_diplomacy(world, Order{0, 1, Order::Kind::Peace, Treaty::None}));
+        CHECK(!d.word_broken(0, world.time_ms()));
+    }
 }

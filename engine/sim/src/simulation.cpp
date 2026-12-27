@@ -612,9 +612,13 @@ CommandResult Simulation::execute(const Command& command) {
         clear.to = demolish->to;
         execute_blueprints(*m_world, *m_buildings, clear, m_city_names, nullptr);
     } else if (const auto* order = std::get_if<ShipOrder>(&command)) {
-        result.accepted = m_fleet.order(*order);
-        if (result.accepted && order->attack) {
-            if (const Ship* ship = m_world->ship(order->ship)) {
+        const Ship* ship = order->attack ? m_world->ship(order->ship) : nullptr;
+        const bool own = ship != nullptr && (order->player == kNoPlayer || ship->owner == order->player);
+        if (own && m_military.war_barred(ship->owner, order->target)) {
+            m_military.declare_war_by_attack(ship->owner, order->target);  // tells the player why not
+        } else {
+            result.accepted = m_fleet.order(*order);
+            if (result.accepted && ship != nullptr) {
                 m_military.declare_war_by_attack(ship->owner, order->target);
             }
         }
@@ -1180,6 +1184,9 @@ void Simulation::diplomacy_step() {
     }
     for (std::size_t p = 0; p < m_world->players().size(); ++p) {
         m_world->diplomacy().decay(static_cast<PlayerId>(p));
+    }
+    if (!m_rules.bugs.classic_ai) {
+        m_world->diplomacy().grow_trust(*m_world);
     }
     pirates_reconsider(*m_world);
     players_tick();

@@ -63,13 +63,13 @@ TEST_CASE("key help: the last page lists the gamepad's sticks and clicks, then t
     const auto pages = app::key_help_pages({}, label);
     const app::KeyHelpPage& pad = pages.back();
     REQUIRE(pad.sections.size() == 2);
-    REQUIRE(pad.sections[0].lines.size() == 7);  // both sticks, A, X, LB, LB+D-pad, the tabs
+    REQUIRE(pad.sections[0].lines.size() == 8);  // both sticks, A, X, LB, LB+D-pad, the tabs, LT / RT in windows
     CHECK(pad.sections[0].lines[0].text.starts_with("Move the mouse pointer"));
     bool rotate_back = false;
     bool quick_build = false;
     for (const app::KeyHelpLine& l : pad.sections[1].lines) {
         rotate_back |= l.text == "rotate_building_back" && l.keys == "LB+RB (while building)";
-        quick_build |= l.keys == "Y" && l.text.starts_with("Quick build menu");
+        quick_build |= l.keys == "Y" && l.text.find("quick build menu") != std::string::npos;
     }
     CHECK(rotate_back);
     CHECK(quick_build);  // its text says how to pick
@@ -113,7 +113,8 @@ TEST_CASE("key help: the clicks with Shift in windows join the units, also witho
     auto original = app::key_help_pages({}, label, app::default_pad_bindings(), app::PadStyle::Xbox, true);
     app::add_click_lines(original, true);  // the original's mouse: orders with the left button
     CHECK(original[3].sections[0].lines[4].keys == "Shift+click");
-    CHECK(original.back().sections[0].lines[3].text == "Right click: back, deselect");
+    CHECK(original.back().sections[0].lines[3].text ==
+          "With units selected: attack, board or go there fighting on the way; otherwise back");
     CHECK(none[3].sections[0].heading == "Ships and units selected");
     // A building clicked twice and the right button held (the quick build menu) join the map.
     REQUIRE(none[0].sections.size() == 1);

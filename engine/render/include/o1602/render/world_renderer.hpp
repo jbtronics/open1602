@@ -253,10 +253,12 @@ inline constexpr std::uint8_t kDimBrightness = 158;
 
 /// Colour of the dashed border of a catchment circle.
 inline constexpr assets::Rgba kCircleOutline{255, 230, 0, 255};
-/// Colour of the dashed border around what the player's buildings of the type being placed reach.
-inline constexpr assets::Rgba kCoverageOutline{90, 190, 255, 255};
-/// The darker dashes one pixel row below them, so that the border stands out from snow too.
-inline constexpr assets::Rgba kCoverageShadow{0, 30, 110, 255};
+/// Colour of the solid border around what the player's buildings of the type being placed reach.
+inline constexpr assets::Rgba kCoverageOutline{90, 190, 255, 210};
+/// Its darker rim, one pixel above and below, so that the border stands out from snow too.
+inline constexpr assets::Rgba kCoverageShadow{0, 30, 110, 150};
+/// Height of that border in pixels, without the rim: one pixel gets lost between houses and trees.
+inline constexpr std::uint8_t kCoverageRows = 2;
 
 /// Tiles drawn darker, as the original does while the player builds (the fourth byte of its world
 /// map cells picks a shading table): only the land the player can build on stays lit. A clicked
@@ -415,6 +417,16 @@ private:
     return 2 * std::uint64_t{island.y} + island.map.height() >= world.height();
 }
 
+/// What the land in view makes of the weather.
+struct LandWeather {
+    int land = 0;          ///< tiles looked at that lie on an island
+    int snow_free = 0;     ///< of these, on snow-free islands
+    bool drought = false;  ///< one of the islands has a drought (until its last trace is gone): no rain falls
+
+    /// Counts the tile (x, y); open sea and places off the map count for nothing.
+    void add(const sim::World& world, std::uint32_t x, std::uint32_t y) noexcept;
+};
+
 struct WorldLayers {
     SpriteExtent extent;
     /// Ships with their player flags. Needs the figure table and an atlas containing SHIP.BSH of the
@@ -503,6 +515,7 @@ struct DrawListScratch {
     std::vector<std::pair<std::uint64_t, TileMark>> marks;  ///< by island and tile
     std::vector<DrawCommand> marked;
     std::vector<DrawCommand> outline;
+    std::vector<DrawCommand> coverage;
     std::vector<DrawCommand> flowers;
     std::vector<std::int8_t> flower_ground;  ///< per tile of the veil's grid: forest or river, -1 not looked at yet
     std::vector<std::int16_t> veil;          ///< the veil's brightness of the tiles drawn, -1 not worked out yet

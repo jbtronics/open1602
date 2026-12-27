@@ -183,6 +183,7 @@ constexpr assets::Rgba kBlueprintTint{255, 255, 255, 150};
 constexpr assets::Rgba kBlueprintMark{90, 150, 255, 100};
 /// What the controller's A would select.
 constexpr assets::Rgba kPadHoverMark{255, 224, 64, 90};
+constexpr assets::Rgba kPadEnemyMark{255, 48, 32, 110};
 /// Real time a frame may spend on ticks; the rest of the frame draws.
 constexpr int kTickBudgetMs = 25;
 /// The status line under a still mouse is worked out again this often (FB-1).
@@ -729,6 +730,7 @@ void MapViewer::start_preloading() {
         options.lit_sprites = render::lit_sprites(m_buildings);
         options.dark_glass_sprites = render::dark_glass_sprites(m_buildings);
         options.painted_light_sprites = render::painted_light_sprites(m_buildings);
+        options.lit_buildings = render::lit_buildings(m_buildings);
     }
     // The thread works on its own copies: nothing it reads changes under it.
     m_preloader = std::make_unique<render::GraphicsPreloader>(
@@ -2075,8 +2077,8 @@ void MapViewer::render() {
                 }
             }
         }
-        if (const auto hover = m_input->pad_hover().building) {
-            // What the controller's A would select: the building's tiles tinted yellow.
+        if (const auto pad = m_input->pad_hover(); const auto& hover = pad.building) {
+            // What the controller's A would select: the building's tiles tinted yellow, an enemy's that X attacks red.
             const sim::IslandMap& map = m_state->world.islands()[hover->island].map;
             const sim::MapCell& top =
                 map.top(static_cast<std::uint32_t>(hover->x), static_cast<std::uint32_t>(hover->y));
@@ -2086,9 +2088,10 @@ void MapViewer::render() {
                 sim::rotated_size(*type, top.rotation, w, h);
             }
             for (std::uint32_t i = 0; i < w * h; ++i) {
-                render::TileMark mark{
-                    hover->island, static_cast<std::uint16_t>(hover->x + static_cast<std::int32_t>(i % w)),
-                    static_cast<std::uint16_t>(hover->y + static_cast<std::int32_t>(i / w)), kPadHoverMark};
+                render::TileMark mark{hover->island,
+                                      static_cast<std::uint16_t>(hover->x + static_cast<std::int32_t>(i % w)),
+                                      static_cast<std::uint16_t>(hover->y + static_cast<std::int32_t>(i / w)),
+                                      pad.enemy ? kPadEnemyMark : kPadHoverMark};
                 mark.on_top = true;
                 m_tile_marks.push_back(mark);
             }
@@ -2830,12 +2833,11 @@ void MapViewer::draw_weather() {
     if (!m_state->simulation.paused()) {
         m_weather_ms += delta;
     }
-    float strength = render::precipitation(m_state->simulation.game_time_ms());
+    update_land_in_view();
+    // No rain or snow falls while an island on screen has a drought.
+    float strength = m_drought_in_view ? 0.0F : render::precipitation(m_state->simulation.game_time_ms());
     bool storm = render::thunderstorm(m_state->simulation.game_time_ms());
     bool snow = wanted_season() == render::Season::Winter;
-    if (snow) {
-        update_tropics_in_view();
-    }
     switch (m_weather_cheat) {
         case WeatherCheat::Off:
             break;
@@ -2901,32 +2903,26 @@ void MapViewer::draw_weather() {
     }
 }
 
-void MapViewer::update_tropics_in_view() {
-    // The share of the land on screen that lies on snow-free islands, from a coarse grid of screen
-    // points; over open sea it keeps the last land's.
+void MapViewer::update_land_in_view() {
+    // From a coarse grid of screen points; over open sea the share of snow-free land stays the last
+    // land's, but a drought left behind no longer keeps the rain away.
     std::int32_t w = 0;
     std::int32_t h = 0;
     m_window->output_size(w, h);
     constexpr int kSteps = 8;
-    int land = 0;
-    int south = 0;
+    render::LandWeather seen;
     for (int i = 0; i < kSteps; ++i) {
         for (int j = 0; j < kSteps; ++j) {
             const auto t = m_camera.tile_at_screen((i + 0.5) * w / kSteps, (j + 0.5) * h / kSteps);
-            if (!t || !m_state->world.contains(t->x, t->y)) {
-                continue;
+            if (t) {
+                seen.add(m_state->world, t->x, t->y);
             }
-            const std::uint16_t island = m_state->world.cell(t->x, t->y).island;
-            if (island >= m_state->world.islands().size()) {
-                continue;  // open sea
-            }
-            ++land;
-            south += render::snow_free(m_state->world, m_state->world.islands()[island]) ? 1 : 0;
         }
     }
-    if (land > 0) {
-        m_tropics_in_view = static_cast<float>(south) / static_cast<float>(land);
+    if (seen.land > 0) {
+        m_tropics_in_view = static_cast<float>(seen.snow_free) / static_cast<float>(seen.land);
     }
+    m_drought_in_view = seen.drought;
 }
 
 void MapViewer::cycle_weather() {

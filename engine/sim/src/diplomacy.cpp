@@ -88,6 +88,11 @@ std::int32_t development_penalty(std::int32_t missed) noexcept {
     return kDevelopmentPenalty[static_cast<std::size_t>(std::clamp(missed, 0, 128))];
 }
 
+/// Trade below this (Relation::trade_mood) is too little or too long ago to earn trust. A load worth
+/// some hundred gold counts for about half an hour.
+constexpr std::uint32_t kTrustTrade = 50;
+constexpr std::uint32_t kTradeCancelledTrust = 10 * kTrustPoint;
+
 constexpr std::uint32_t kCounterMax = 0xFFFF;  // the original's u16 counters, saturating here (S-086)
 
 }  // namespace
@@ -139,6 +144,7 @@ void Diplomacy::resize(std::size_t count) {
     m_pairs = std::move(pairs);
     m_events.resize(count);
     m_blamed.resize(count, kNoPlayer);
+    m_word_broken.resize(count, 0);
     m_count = count;
 }
 
@@ -150,6 +156,7 @@ void Diplomacy::reset(const std::vector<Player>& players, const std::vector<Fact
     m_pairs.clear();
     m_events.clear();
     m_blamed.clear();
+    m_word_broken.clear();
     resize(players.size());
     for (std::size_t a = 0; a < m_count; ++a) {
         for (std::size_t b = 0; b < m_count; ++b) {
@@ -215,6 +222,41 @@ bool Diplomacy::allied(PlayerId a, PlayerId b) const noexcept {
     return a != b && a < m_count && b < m_count && relation(a, b).alliance == Treaty::Signed;
 }
 
+bool Diplomacy::truce(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept {
+    const auto lately = [&](std::uint64_t ended) { return ended != 0 && now_ms < ended + kTruceMs; };
+    return lately(relation(a, b).alliance_ended_ms) || lately(relation(b, a).alliance_ended_ms);
+}
+
+bool Diplomacy::war_barred(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept {
+    return allied(a, b) || truce(a, b, now_ms);
+}
+
+bool Diplomacy::bound_by_word(PlayerId a, PlayerId b, std::uint64_t now_ms) const noexcept {
+    const std::uint64_t ended = relation(a, b).alliance_ended_ms;
+    return ended != 0 && now_ms < ended + kWordMs;
+}
+
+bool Diplomacy::word_broken(PlayerId a, std::uint64_t now_ms) const noexcept {
+    const std::uint64_t broken = word_broken_ms(a);
+    return broken != 0 && now_ms < broken + kWordBrokenMs;
+}
+
+void Diplomacy::break_word(const World& world, PlayerId a, PlayerId b, std::uint64_t now_ms) {
+    m_word_broken[a] = std::max<std::uint64_t>(now_ms, 1);
+    for (std::size_t i = 0; i < m_count; ++i) {
+        const auto c = static_cast<PlayerId>(i);
+        if (!acts_diplomatically(behaviour_of(world, c))) {
+            continue;
+        }
+        if (c != a) {
+            relation(c, a).trust /= 2;
+        }
+        DiplomacyNotice n{DiplomacyNotice::Kind::WordBroken, c, a};
+        n.against = b;
+        m_notices.push(n);
+    }
+}
+
 bool Diplomacy::may_trade(PlayerId a, PlayerId b) const noexcept {
     if (a == b) {
         return true;
@@ -244,6 +286,10 @@ bool Diplomacy::set_peace(const World& world, PlayerId a, PlayerId b, Treaty v, 
     }
     Relation& ab = relation(a, b);
     Relation& ba = relation(b, a);
+    if (v == Treaty::None && war_barred(a, b, now_ms)) {
+        m_notices.push({DiplomacyNotice::Kind::WarBarred, a, b});
+        return false;
+    }
     switch (v) {
         case Treaty::None:
             // War cancels a trade treaty, except with the pirates.
@@ -259,10 +305,12 @@ bool Diplomacy::set_peace(const World& world, PlayerId a, PlayerId b, Treaty v, 
             if (acts_diplomatically(ra) && ab.peace == Treaty::Signed) {
                 m_notices.push({DiplomacyNotice::Kind::PeaceBroken, b, a});
             }
-            // Open1602: no alliance without peace; an offer goes with it.
-            if (ab.alliance == Treaty::Signed) {
-                m_notices.push({DiplomacyNotice::Kind::AllianceEnded, b, a});
+            if (bound_by_word(a, b, now_ms)) {
+                break_word(world, a, b, now_ms);
             }
+            ab.alliance_ended_ms = 0;
+            ba.alliance_ended_ms = 0;
+            // Open1602: no offer of an alliance without peace.
             ab.alliance = Treaty::None;
             ba.alliance = Treaty::None;
             // Fix S-113: withdrawing one's own offer goes back to the war there was; the original
@@ -271,6 +319,8 @@ bool Diplomacy::set_peace(const World& world, PlayerId a, PlayerId b, Treaty v, 
                 add_event(b, a, DiplomacyEventType::WarDeclared, now_ms);
                 relation(b, b).war_time_ms = now_ms;  // the victim's own entry, as the original
             }
+            ab.trust = 0;
+            ba.trust = 0;
             ab.peace = Treaty::None;
             ba.peace = Treaty::None;
             break;
@@ -311,6 +361,7 @@ bool Diplomacy::set_trade(const World& world, PlayerId a, PlayerId b, Treaty v, 
         case Treaty::None:
             if (ab.trade == Treaty::Signed) {
                 m_notices.push({DiplomacyNotice::Kind::TradeEnded, b, a});
+                ba.trust -= std::min(ba.trust, kTradeCancelledTrust);
             }
             if (ab.trade != Treaty::Offered) {  // Fix S-113: a withdrawn offer ends nothing
                 add_event(b, a, DiplomacyEventType::TradeCancelled, now_ms);
@@ -352,6 +403,9 @@ bool Diplomacy::set_alliance(const World& world, PlayerId a, PlayerId b, Treaty 
             if (ab.alliance == Treaty::Signed) {
                 m_notices.push({DiplomacyNotice::Kind::AllianceEnded, b, a});
                 add_event(b, a, DiplomacyEventType::HostileGesture, now_ms);
+                ab.trust /= 2;
+                ba.trust /= 2;
+                ab.alliance_ended_ms = std::max<std::uint64_t>(now_ms, 1);
             }
             ab.alliance = Treaty::None;
             ba.alliance = Treaty::None;
@@ -363,6 +417,8 @@ bool Diplomacy::set_alliance(const World& world, PlayerId a, PlayerId b, Treaty 
             break;
         case Treaty::Signed:
             m_notices.push({DiplomacyNotice::Kind::AllianceSigned, b, a});
+            ab.alliance_ended_ms = 0;
+            ba.alliance_ended_ms = 0;
             ab.alliance = Treaty::Signed;
             ba.alliance = Treaty::Signed;
             break;
@@ -451,6 +507,36 @@ void Diplomacy::decay(PlayerId a) noexcept {
         r.tribute = r.tribute * 255 / 256;
         r.trade_mood = r.trade_mood * 255 / 256;
     }
+}
+
+void Diplomacy::grow_trust(const World& world) noexcept {
+    for (std::size_t i = 0; i < m_count; ++i) {
+        const auto a = static_cast<PlayerId>(i);
+        if (role_of(world, a) != PlayerRole::Computer || !acts_diplomatically(behaviour_of(world, a))) {
+            continue;
+        }
+        for (std::size_t j = 0; j < m_count; ++j) {
+            const auto b = static_cast<PlayerId>(j);
+            Relation& r = relation(a, b);
+            if (a != b && acts_diplomatically(behaviour_of(world, b)) && r.peace == Treaty::Signed &&
+                r.trade == Treaty::Signed && r.trade_mood >= kTrustTrade) {
+                r.trust = std::min(kTrustMax, r.trust + 1);
+            }
+        }
+    }
+}
+
+void Diplomacy::change_trust(PlayerId a, PlayerId b, std::int32_t points) noexcept {
+    std::uint32_t& trust = relation(a, b).trust;
+    const std::int64_t changed = std::int64_t{trust} + std::int64_t{points} * kTrustPoint;
+    trust = static_cast<std::uint32_t>(std::clamp<std::int64_t>(changed, 0, kTrustMax));
+}
+
+std::uint32_t alliance_trust(const World& world) noexcept {
+    const Balance& balance = world.balance();
+    return std::min(
+        kTrustMax,
+        (balance.ai_alliance_trust + balance.ai_alliance_trust_level * world.game_settings().difficulty) * kTrustPoint);
 }
 
 std::uint32_t city_development(const City& city) noexcept {
@@ -558,7 +644,8 @@ std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::ui
             // A city of b only counts on a small island of a; troops of b on any island of a, as
             // in the original and the History Edition.
             // Open1602: an ally's cities and troops are welcome (it shares the islands and comes to help).
-            const bool ally = allied(a, b);
+            // After an alliance they have the truce to leave.
+            const bool ally = war_barred(a, b, now_ms);
             if (b_city && small(c) && (cities_a <= 2 || empty) && !ally) {
                 settle_penalty = 200;
             }
@@ -709,7 +796,10 @@ bool apply_diplomacy(World& world, const DiplomacyOrder& order) {
             return allowed(d.relation(order.player, order.partner).trade, order.value) &&
                    d.set_trade(world, order.player, order.partner, order.value, now);
         case DiplomacyOrder::Kind::Alliance:
-            return allowed(d.relation(order.player, order.partner).alliance, order.value) &&
+            // Unlike the original's treaties an offered alliance can be refused.
+            return (allowed(d.relation(order.player, order.partner).alliance, order.value) ||
+                    (d.relation(order.player, order.partner).alliance == Treaty::Received &&
+                     order.value == Treaty::None)) &&
                    d.set_alliance(world, order.player, order.partner, order.value, now);
         case DiplomacyOrder::Kind::AskHelp: {
             // Only an ally, against someone the player is at war with who is not the ally's ally too.
@@ -812,14 +902,15 @@ void pirates_reconsider(World& world) {
 }
 
 bool operator==(const Diplomacy& a, const Diplomacy& b) noexcept {
-    if (a.m_count != b.m_count || a.m_blamed != b.m_blamed) {
+    if (a.m_count != b.m_count || a.m_blamed != b.m_blamed || a.m_word_broken != b.m_word_broken) {
         return false;
     }
     for (std::size_t i = 0; i < a.m_pairs.size(); ++i) {
         const Relation& x = a.m_pairs[i];
         const Relation& y = b.m_pairs[i];
         if (x.peace != y.peace || x.trade != y.trade || x.alliance != y.alliance || x.war_time_ms != y.war_time_ms ||
-            x.tribute != y.tribute || x.trade_mood != y.trade_mood || x.damage != y.damage) {
+            x.tribute != y.tribute || x.trade_mood != y.trade_mood || x.damage != y.damage || x.trust != y.trust ||
+            x.alliance_ended_ms != y.alliance_ended_ms) {
             return false;
         }
     }

@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "name_edit.hpp"
@@ -86,6 +87,8 @@ struct PanelContext {
     const render::CombatEffects* wrecks = nullptr;
     /// The key that plants a farm's fields as the key overview names it; empty for none.
     std::function<std::string()> plant_key{};
+    /// The controller trades (Hud::open_exchange): a click on a good loads it, one on a hold unloads it.
+    bool quick = false;
     [[nodiscard]] const sim::World& world() const noexcept { return simulation.world(); }
     /// A ship of the world or, gone from it, the ship whose wreck is still on the water.
     [[nodiscard]] const sim::Ship* ship(std::uint32_t id) const;
@@ -132,6 +135,21 @@ public:
     /// Whether a right click goes back a page (as back()) instead of out to the player status: on
     /// pages that lead somewhere, such as a ship's exchange of goods or trade route editor (Open1602).
     [[nodiscard]] virtual bool steps_back() const { return false; }
+    using CityKey = std::pair<std::uint16_t, std::uint8_t>;  ///< island, city
+    /// Opens the exchange of goods with the Kontor the unit lies at (only with `city`, if given), as
+    /// its button does; false if there is none.
+    virtual bool open_exchange(const Selection& /*selection*/, const PanelContext& /*context*/,
+                               const std::optional<CityKey>& /*city*/) {
+        return false;
+    }
+    /// Whether that page is shown.
+    [[nodiscard]] virtual bool exchanging() const { return false; }
+    /// There: the next larger or smaller amount per click.
+    virtual void step_amount(bool /*more*/) {}
+    /// There: the next or previous group of goods, round at the ends.
+    virtual void step_group(bool /*forward*/) {}
+    /// There: the gadget the controller starts on.
+    [[nodiscard]] virtual std::int32_t exchange_start() const { return 0; }
     /// Whether the window shows a city's stock, whose goods open their page in the window "Warenbilanz".
     [[nodiscard]] virtual bool shows_stock() const { return false; }
     /// The window was opened anew (lists start at their first page).

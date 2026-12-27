@@ -525,6 +525,14 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
         held = PadDoes::Key;
         return out;
     }
+    if (place == PadPlace::Window && b->does == PadDoes::Key &&
+        (b->action == KeyAction::ZoomIn || b->action == KeyAction::ZoomOut)) {
+        PadOutput o{PadOutput::Kind::Turn};  // nothing to zoom there
+        o.direction = b->action == KeyAction::ZoomIn ? PadDirection::Right : PadDirection::Left;
+        out.push_back(o);
+        held = PadDoes::Key;
+        return out;
+    }
     switch (b->does) {
         case PadDoes::LeftClick:
         case PadDoes::RightClick: {

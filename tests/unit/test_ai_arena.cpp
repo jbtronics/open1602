@@ -765,6 +765,7 @@ TEST_CASE("ai arena: improved computers that like each other become allies, the 
             // Trade keeps them fond of each other.
             for (const auto& [x, y] : {std::pair{kFirst, kSecond}, std::pair{kSecond, kFirst}}) {
                 a.world.diplomacy().relation(x, y).trade_mood = 20'000;
+                a.world.diplomacy().relation(x, y).trust = sim::kTrustMax;
             }
             run(s, 60'000);
             allied = a.world.diplomacy().allied(kFirst, kSecond);
@@ -773,23 +774,77 @@ TEST_CASE("ai arena: improved computers that like each other become allies, the 
     }
 }
 
-TEST_CASE("ai arena: an improved computer takes an alliance offer after trade, not for gold or the asking") {
-    for (const bool traded : {false, true}) {
+TEST_CASE("ai arena: an improved computer takes a trusted trader's alliance offer and refuses others with a reason") {
+    struct Case {
+        std::uint32_t trust;
+        std::uint32_t trade;
+        std::uint32_t tribute;
+        std::optional<sim::AllianceRefusal> refusal;
+        bool word_broken = false;
+    };
+    using sim::AllianceRefusal;
+    for (const Case& c :
+         {Case{0, 20'000, 20'000, AllianceRefusal::Trust}, Case{sim::kTrustMax, 0, 20'000, AllianceRefusal::Gold},
+          Case{sim::kTrustMax, 0, 0, AllianceRefusal::Mood}, Case{sim::kTrustMax, 20'000, 0, {}},
+          Case{sim::kTrustMax, 20'000, 0, AllianceRefusal::Word, true}}) {
         Arena a;
         a.world.player(kFirst)->role = sim::PlayerRole::Human;
         sim::Simulation s(a.world, a.buildings, a.figures);
         sim::Diplomacy& d = a.world.diplomacy();
         run(s, 60'000);
+        sim::Relation& r = d.relation(kSecond, kFirst);
+        r.trust = c.trust;
+        r.trade_mood = c.trade;
+        r.tribute = c.tribute;
+        d.set_word_broken_ms(kFirst, c.word_broken ? a.world.time_ms() : 0);
+        const std::uint64_t before = d.notices().total();
         using Order = sim::DiplomacyOrder;
         REQUIRE(s.execute(Order{kFirst, kSecond, Order::Kind::Alliance, sim::Treaty::Offered}).accepted);
-        for (int minute = 0; minute < 5; ++minute) {
-            sim::Relation& r = d.relation(kSecond, kFirst);
-            (traded ? r.trade_mood : r.tribute) = 20'000;
-            run(s, 60'000);
+        run(s, 60'000);
+        CHECK(d.allied(kFirst, kSecond) == !c.refusal);
+        std::optional<sim::AllianceRefusal> refusal;
+        for (const sim::DiplomacyNotice& n : d.notices().since(before)) {
+            if (n.kind == sim::DiplomacyNotice::Kind::AllianceRefused && n.to == kFirst && n.from == kSecond) {
+                refusal = n.refusal;
+            }
         }
-        CHECK(d.mood(a.world, kSecond, kFirst, 0, a.world.time_ms()) > 20);
-        CHECK(d.allied(kFirst, kSecond) == traded);
+        CHECK(refusal == c.refusal);
+        if (c.refusal) {
+            CHECK(d.relation(kFirst, kSecond).alliance == sim::Treaty::None);
+            CHECK(d.relation(kSecond, kFirst).alliance == sim::Treaty::None);
+        }
     }
+}
+
+TEST_CASE("ai arena: a ship ordered to attack an ally is refused, after the truce it is war") {
+    Arena a;
+    a.world.player(kFirst)->role = sim::PlayerRole::Human;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::Diplomacy& d = a.world.diplomacy();
+    const auto of = [&](sim::PlayerId owner) {
+        for (const sim::Ship& ship : a.world.ships()) {
+            if (ship.owner == owner) {
+                return ship.id;
+            }
+        }
+        return std::uint32_t{0};
+    };
+    sim::ShipOrder attack;
+    attack.player = kFirst;
+    attack.ship = of(kFirst);
+    attack.target = sim::Target::other_ship(of(kSecond));
+    attack.attack = true;
+    REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+    REQUIRE(d.set_alliance(a.world, kSecond, kFirst, sim::Treaty::Signed, a.world.time_ms()));
+    CHECK(!s.execute(attack).accepted);
+    CHECK(d.allied(kFirst, kSecond));
+    REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::None, a.world.time_ms()));
+    CHECK(!s.execute(attack).accepted);
+    CHECK(!d.hostile(kFirst, kSecond));
+    a.world.set_time_ms(a.world.time_ms() + sim::kTruceMs + 1);
+    CHECK(s.execute(attack).accepted);
+    CHECK(d.hostile(kFirst, kSecond));
+    CHECK(d.word_broken(kFirst, a.world.time_ms()));
 }
 
 TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip in the mood, not a fall") {
@@ -836,6 +891,7 @@ TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip 
             hold(5);  // the second offers nothing
             d.relation(kFirst, kSecond).damage = 0;
             d.relation(kFirst, kSecond).trade_mood = 20'000;
+            d.relation(kFirst, kSecond).trust = sim::kTrustMax;
             run(s, 10'000);
             if (d.relation(kFirst, kSecond).alliance == sim::Treaty::Offered) {
                 return true;
@@ -866,6 +922,55 @@ TEST_CASE("ai arena: an improved computer remembers an ally's ask for help throu
             CHECK(computers.state_version() == 19);
         } else {
             CHECK(s.computers().state_version() == before);
+        }
+    }
+}
+
+TEST_CASE("ai arena: an ally that answers an improved computer's ask for help gains its trust, another loses it") {
+    // The enemy's offer of peace ends the matter, but help given before it counts.
+    for (const auto& [helps, peace] : {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
+        Arena a;
+        // The first is a person, the enemy a third settler without a city.
+        a.world.player(kFirst)->role = sim::PlayerRole::Human;
+        auto players = a.world.players();
+        players.emplace_back();
+        a.world.set_players(players);
+        const auto enemy = static_cast<sim::PlayerId>(players.size() - 1);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::Diplomacy& d = a.world.diplomacy();
+        run(s, 60'000);
+        REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+        REQUIRE(d.set_alliance(a.world, kSecond, kFirst, sim::Treaty::Signed, a.world.time_ms()));
+        const std::uint32_t wanted = sim::alliance_trust(a.world);
+        d.relation(kSecond, kFirst).trust = wanted;
+        REQUIRE(d.set_peace(a.world, enemy, kSecond, sim::Treaty::None, a.world.time_ms()));
+        run(s, 60'000);
+        CHECK(s.computers().state_version() == 26);  // it asked and waits
+        const std::vector<std::uint8_t> bytes = saved(s.computers());
+        annokit::core::ByteReader in(bytes);
+        sim::ComputerPlayers computers(s);
+        REQUIRE(computers.load(in, 26).ok());
+        CHECK(saved(computers) == bytes);
+        CHECK(d.relation(kSecond, kFirst).trust == wanted);
+        if (helps) {
+            REQUIRE(d.set_peace(a.world, kFirst, enemy, sim::Treaty::None, a.world.time_ms()));
+        }
+        if (peace) {
+            REQUIRE(d.set_peace(a.world, enemy, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+        }
+        for (int minute = 0; minute < 31; ++minute) {
+            if (!peace) {  // the war goes on
+                d.relation(kSecond, enemy).peace = sim::Treaty::None;
+                d.relation(enemy, kSecond).peace = sim::Treaty::None;
+            }
+            run(s, 60'000);
+        }
+        CHECK(s.computers().state_version() < 26);
+        if (helps) {
+            CHECK(d.relation(kSecond, kFirst).trust == wanted + 20 * sim::kTrustPoint);
+            CHECK(d.allied(kFirst, kSecond));
+        } else {
+            CHECK((d.relation(kSecond, kFirst).trust < wanted) == !peace);
         }
     }
 }
