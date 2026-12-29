@@ -173,6 +173,7 @@ bool MapInput::editor_key(ui::KeyAction action) noexcept {
         case KeyAction::ZoomOut:
         case KeyAction::ZoomReset:
         case KeyAction::Screenshot:
+        case KeyAction::MapPicture:
         case KeyAction::Help:
         case KeyAction::Cancel:
         case KeyAction::PixelScaleUp:
@@ -267,6 +268,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(chord(SDLK_F10), KeyAction::GameMenu);
     general(chord(SDLK_F12), KeyAction::Screenshot);
     general(chord(SDLK_PRINTSCREEN), KeyAction::Screenshot);
+    general(chord(SDLK_F12, false, true), KeyAction::MapPicture);
     general(chord(SDLK_F1), KeyAction::Help);
     general(chord(SDLK_ESCAPE), KeyAction::Cancel);
     // Windows
@@ -384,6 +386,7 @@ ui::KeyBindings MapInput::default_keys() {
     units(chord(SDLK_F), KeyAction::AttackMove);  // "Feuer"
     units(chord(SDLK_H), KeyAction::Stop);        // "Halt"
     units(chord(SDLK_G), KeyAction::HoldPosition);
+    units(chord(SDLK_U, true), KeyAction::LandSoldiers);  // "unload"
     units(chord(SDLK_P), KeyAction::Patrol);
     units(chord(SDLK_C), KeyAction::Formation);
     units(chord(SDLK_C, false, true), KeyAction::Scatter);
@@ -615,6 +618,13 @@ void MapInput::handle_key(int key, int scancode, std::uint16_t mod, std::optiona
         m_hud->close_help();
         return;
     }
+    if (m_hud && m_hud->asking()) {
+        // The key for quitting works while a question is open, whatever it asks.
+        if (const auto b = pressed(ui::KeyContext::General); b && b->action == ui::KeyAction::Quit) {
+            run_action(*b);
+            return;
+        }
+    }
     if (m_hud && m_hud->choosing()) {
         // A choice: the keys 1 to 9 take that option, Enter the first, Escape its own.
         std::optional<int> index;
@@ -784,7 +794,7 @@ void MapInput::scroll_with_keys(std::uint32_t delta_ms) {
             if (b && b->action != action) {
                 continue;
             }
-            if (sc != SDL_SCANCODE_UNKNOWN && state[sc] && (mod & SDL_KMOD_CTRL) == 0) {
+            if (sc != SDL_SCANCODE_UNKNOWN && state[sc] && (mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) == 0) {
                 return true;
             }
         }
@@ -1161,6 +1171,9 @@ void MapInput::run_action(const ui::KeyBinding& b) {
         case KeyAction::Screenshot:  // U-002: the original's screenshot key does not work
             m_host.request_screenshot();
             break;
+        case KeyAction::MapPicture:
+            m_host.request_map_picture();
+            break;
         case KeyAction::Help:
             show_key_help();
             break;
@@ -1402,6 +1415,9 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             break;
         case KeyAction::HoldPosition:
             submit_orders(m_units.hold_orders(world(), local()), false);
+            break;
+        case KeyAction::LandSoldiers:
+            submit_orders(m_units.land_orders(world(), local()), false);
             break;
         case KeyAction::Patrol:
             m_pick = Pick::Patrol;
@@ -1802,7 +1818,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                     case SDLK_X:
                         if (ctrl) {
                             if (const std::string chosen = m_hud->selected_text(); !chosen.empty()) {
-                                (void)SDL_SetClipboardText(annokit::core::cp1252_to_utf8(chosen).c_str());
+                                (void)SDL_SetClipboardText(ui::to_utf8(chosen).c_str());
                                 if (event.key.key == SDLK_X) {
                                     m_hud->type_key(ui::kKeyDelete);
                                 }
@@ -1813,7 +1829,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                         if (ctrl) {
                             if (char* pasted = SDL_GetClipboardText(); pasted != nullptr) {
                                 // Line breaks of what was copied go as spaces; the fields are lines.
-                                std::string text = utf8_to_cp1252(pasted);
+                                std::string text = ui::from_utf8(pasted);
                                 SDL_free(pasted);
                                 std::replace(text.begin(), text.end(), '\r', ' ');
                                 std::replace(text.begin(), text.end(), '\n', ' ');
@@ -1835,14 +1851,25 @@ void MapInput::dispatch(const SDL_Event& event) {
             break;
         case SDL_EVENT_TEXT_INPUT:
             if (m_hud && m_hud->typing() && event.text.text != nullptr) {
-                m_hud->type_text(utf8_to_cp1252(event.text.text));
+                m_hud->type_text(ui::from_utf8(event.text.text));
             }
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
             // A button held now is let go in another window: its release never comes here, so a
-            // drag of the build tool is dropped (nothing is built).
+            // drag of the build tool or a selection rectangle is dropped (nothing is built), a stroke
+            // of the editor ends where it is, and the map no longer follows the mouse.
+            if (m_editor && m_left_down) {
+                (void)m_host.editor_stroke(std::nullopt, Host::Stroke::End, false);
+            }
+            if (std::exchange(m_right_stroke, false)) {
+                (void)m_host.editor_stroke(std::nullopt, Host::Stroke::End, true);
+            }
             m_left_down = false;
             m_grab.reset();
+            m_press.reset();
+            (void)m_drag.release();
+            m_right_hold = false;
+            m_quick_build_held = false;
             // A road's start after its click stays, and what waits to be confirmed.
             if (m_tool.dragging() && !m_tool.anchored() && !m_tool.held()) {
                 m_tool.release();
@@ -2128,6 +2155,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                     break;  // a click on the panel: the road's start stays for the next click on the map
                 }
                 const auto spot = spot_at_mouse();
+                m_tool.set_pave_area((SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
                 if (spot && event.button.which == SDL_TOUCH_MOUSEID && m_tool.hold(*spot)) {
                     break;  // a finger is easily put wrong: the button confirms what it left there
                 }
@@ -2190,6 +2218,9 @@ void MapInput::dispatch(const SDL_Event& event) {
                     break;  // a finger that slips on a window does not zoom the map behind it
                 }
             }
+            if (m_hud && (m_hud->modal() || m_hud->menu_active() || m_hud->quick_build_open())) {
+                break;  // the window over the map: the map behind it stays
+            }
             if (y != 0.0F) {
                 // Touchpads send parts of a notch: the free zoom follows them finely.
                 m_host.zoom_by(-static_cast<double>(y), static_cast<double>(event.wheel.mouse_x),
@@ -2226,6 +2257,18 @@ void MapInput::sync_text_input() {
     const bool typing = m_hud && m_hud->typing();
     if (typing && m_text_input && std::exchange(m_pad_click, false)) {
         m_hud->show_keyboard(!SDL_HasScreenKeyboardSupport());
+    }
+    if (typing && !SDL_HasScreenKeyboardSupport()) {  // else place_screen_keyboard() tells the area
+        // An input method (Chinese, dead keys, emoji) composes beside the field, not in a corner.
+        if (const ui::Rect area = ui::typing_area(); area != m_typing_area) {
+            m_typing_area = area;
+            const float density = std::max(m_window.pixel_density(), 0.01F);
+            const auto units = [density](std::int32_t px) {
+                return static_cast<int>(std::lround(static_cast<float>(px) / density));
+            };
+            const SDL_Rect rect{units(area.x), units(area.y), units(area.w), units(area.h)};
+            SDL_SetTextInputArea(m_window.sdl_window(), &rect, 0);
+        }
     }
     if (typing == m_text_input) {
         if (typing && SDL_HasScreenKeyboardSupport()) {
@@ -2400,14 +2443,17 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
 std::optional<BuildTool::Spot> MapInput::pointed_spot() const {
     if (m_tool.mode() == BuildTool::Mode::Demolish) {
         // As in the original, the demolish tool takes what its picture under the cursor shows (a
-        // roof, a tree's crown), where a click there would remove something; else the ground.
+        // roof, a tree's crown), where a click there would remove something; else the ground. One a
+        // disaster keeps standing is taken too, so that the click does not go to what is behind it.
         const sim::World& w = world();
         const auto hit = building_tile_at(m_mouse_x, m_mouse_y, [&](std::uint16_t island, const sim::SubTile& t) {
             return t.building != nullptr &&
-                   !sim::plan_demolish(
-                        w, m_buildings,
-                        sim::DemolishOrder{local(), island, {t.origin_x, t.origin_y}, {t.origin_x, t.origin_y}})
-                        .empty();
+                   ((sim::kept_by_disaster(w, m_buildings, local(), island, {t.origin_x, t.origin_y}) &&
+                     sim::movable_at(w, m_buildings, local(), island, {t.origin_x, t.origin_y}).type != nullptr) ||
+                    !sim::plan_demolish(
+                         w, m_buildings,
+                         sim::DemolishOrder{local(), island, {t.origin_x, t.origin_y}, {t.origin_x, t.origin_y}})
+                         .empty());
         });
         if (hit) {
             return BuildTool::Spot{hit->island, hit->local_x, hit->local_y};
@@ -3120,7 +3166,7 @@ void MapInput::map_order(double x, double y, bool queue, bool on_object, bool at
         const sim::Target t =
             unit->kind == ui::UnitRef::Kind::Ship ? sim::Target::other_ship(unit->id) : sim::Target::soldier(unit->id);
         const bool foreign = ui::unit_owner(world(), *unit) != local();
-        submit_orders(m_units.target_orders(world(), local(), t, queue, foreign || attack_pick));
+        submit_orders(m_units.target_orders(world(), m_figures, local(), t, queue, foreign || attack_pick));
         return;
     }
     if (!tile) {
@@ -3149,11 +3195,11 @@ void MapInput::map_order(double x, double y, bool queue, bool on_object, bool at
                     world().islands()[kontor->island].map.sub_tile(m_buildings, kontor->local_x, kontor->local_y);
                 const sim::Target t = sim::Target::building(kontor->island, static_cast<std::uint32_t>(b.origin_x),
                                                             static_cast<std::uint32_t>(b.origin_y));
-                submit_orders(m_units.target_orders(world(), local(), t, queue, true));
+                submit_orders(m_units.target_orders(world(), m_figures, local(), t, queue, true));
                 return;
             }
             const sim::Target t = sim::Target::city_of(city->island, city->index);
-            submit_orders(m_units.target_orders(world(), local(), t, queue, false));
+            submit_orders(m_units.target_orders(world(), m_figures, local(), t, queue, false));
             return;
         }
         // Another player's building is attacked, as in the original's military mode;
@@ -3170,7 +3216,7 @@ void MapInput::map_order(double x, double y, bool queue, bool on_object, bool at
             const sim::SubTile b = world().islands()[hit->island].map.sub_tile(m_buildings, hit->local_x, hit->local_y);
             const sim::Target t = sim::Target::building(hit->island, static_cast<std::uint32_t>(b.origin_x),
                                                         static_cast<std::uint32_t>(b.origin_y));
-            submit_orders(m_units.target_orders(world(), local(), t, queue, true));
+            submit_orders(m_units.target_orders(world(), m_figures, local(), t, queue, true));
             return;
         }
     } else if (const auto hit = building_tile_at(x, y, [&](std::uint16_t island, const sim::SubTile& t) {
@@ -3183,7 +3229,7 @@ void MapInput::map_order(double x, double y, bool queue, bool on_object, bool at
         const sim::Target t = sim::Target::building(hit->island, static_cast<std::uint32_t>(b.origin_x),
                                                     static_cast<std::uint32_t>(b.origin_y));
         const bool foreign = target_owner(world(), t) != local() && target_owner(world(), t) != sim::kNoPlayer;
-        submit_orders(m_units.target_orders(world(), local(), t, queue, foreign || fell));
+        submit_orders(m_units.target_orders(world(), m_figures, local(), t, queue, foreign || fell));
         return;
     }
     // With F first: an attack move (fights on the way, ADR 0010).

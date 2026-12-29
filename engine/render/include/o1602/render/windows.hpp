@@ -5,6 +5,7 @@
 // loaded, so that at night only the windows light up (DisplaySettings::day_night).
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -129,7 +130,8 @@ public:
     using Ranges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
     WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
                       const WindowRules& rules, const SpriteSource* large = nullptr, std::uint32_t scale = 1,
-                      const RestFrames& painted = {}, std::span<const LitBuilding> buildings = {});
+                      const RestFrames& painted = {}, std::span<const LitBuilding> buildings = {},
+                      const std::atomic<bool>* cancel = nullptr);
     [[nodiscard]] std::uint32_t count() const override {
         return static_cast<std::uint32_t>(m_boxes.size()) * kWindowVariants;
     }
@@ -149,6 +151,9 @@ private:
         std::uint32_t sprite_height = 0;
         /// Per pixel of the box: 0 transparent, 1 opaque, 2 + n pane n.
         std::vector<std::uint16_t> cells;
+        /// Per pixel of the box the light (r, g, b) of a lit pane there, less what blue glass shows of
+        /// itself at night: the light is added to the map and would turn white on it. Empty: no blue glass.
+        std::vector<std::uint8_t> light;
         bool few = false;        ///< of a building with few windows
         bool painted = false;    ///< the panes are painted lit (`painted`): all of them shine
         std::uint16_t glow = 0;  ///< the cell of what glows at work (`painted`), always lit; 0 none

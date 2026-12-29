@@ -275,7 +275,8 @@ void TileLighting::Circle::set(const sim::Catchment& area) {
     m_area = area;
     m_half = sim::circle_half_widths(area.radius);
     if (area.radius <= 1) {
-        std::fill(m_half.begin(), m_half.end(), area.radius);  // a square, as the figures' search
+        std::fill(m_half.begin(), m_half.end(),
+                  static_cast<std::uint8_t>(area.radius));  // a square, as the figures' search
     }
 }
 
@@ -615,8 +616,11 @@ bool lit_at_night(const assets::BuildingType& b) noexcept {
     if (b.destroyed) {
         return false;  // ruins stay dark
     }
+    if (b.prod_kind == prod::kTheater) {
+        return false;  // it has no real windows
+    }
     return b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor ||
-           b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss ||
+           b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss || b.prod_kind == prod::kHaupt ||
            (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule) ||
            (b.prod_kind == prod::kWorkshop &&
             (b.ware == assets::ware::kTools || b.ware == assets::ware::kSwords || b.ware == assets::ware::kMuskets ||
@@ -683,6 +687,8 @@ void collect_island_building_figures(const sim::World& world, const assets::Buil
                     if (b.prod_kind == assets::prod::kMarket) {
                         add(BuildingFigureRole::MarketFire, kFigureBrandMarkt);
                     }
+                } else if (b.prod_kind == assets::prod::kHaupt) {
+                    add(BuildingFigureRole::MarketFire, kFigureBrandMarkt);
                 } else if (b.prod_kind == assets::prod::kHouse) {
                     add(BuildingFigureRole::Disaster, kFigureSensenmann);
                 } else if (b.prod_kind == assets::prod::kShipyard) {
@@ -1608,9 +1614,36 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         return b != nullptr && b->kind == assets::kind::kPier &&
                (layers.sprite_tints == nullptr || !layers.sprite_tints->contains(x, y));
     };
+    // The corners of the road tile at view tile (vx, vy) that lie amid a square of 2 x 2 tiles of the
+    // same road.
+    const auto wide_road_corners = [&](std::int32_t vx, std::int32_t vy, const assets::BuildingType& road,
+                                       std::uint32_t seen_rotation) {
+        const auto same_road = [&](std::int32_t x, std::int32_t y) {
+            if (x < 0 || y < 0 || x >= view_w || y >= view_h) {
+                return false;
+            }
+            std::uint32_t wx = 0;
+            std::uint32_t wy = 0;
+            rw.to_world(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), wx, wy);
+            const sim::MapCell* c = drawer.shown(wx, wy, world.cell(wx, wy));
+            const assets::BuildingType* b = c != nullptr && !c->empty() ? buildings.by_sprite(c->sprite) : nullptr;
+            return b != nullptr && b->kind == road.kind && b->kreuz_base == road.kreuz_base;
+        };
+        const std::uint32_t open = open_road_corners(road, seen_rotation);
+        std::uint32_t wide = 0;
+        for (std::uint32_t i = 0; i < std::size(kRoadCorners); ++i) {
+            const auto [dx, dy] = kRoadCorners[i];
+            if ((open & 1U << i) != 0 && same_road(vx + dx, vy + dy) && same_road(vx + dx, vy) &&
+                same_road(vx, vy + dy)) {
+                wide |= 1U << i;
+            }
+        }
+        return wide;
+    };
     // The flowers of the row, drawn after its flat tiles: they lie on other pages of the atlas.
     std::vector<DrawCommand>& flowers = scratch.flowers;
     flowers.clear();
+    std::vector<std::int32_t>& high = scratch.high;
     // Whether view tile (vx, vy) is forest or a river, looked at once a frame like the veil.
     const auto forest_or_river = [&](std::int32_t vx, std::int32_t vy) {
         if (vx < grid_x0 || vx >= grid_x0 + grid_w || vx >= view_w || vy < grid_y0 || vy >= view_h) {
@@ -1666,9 +1699,13 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     for (std::int32_t d = d_begin; d <= d_end; ++d) {
         const std::int32_t row_bottom = d * half_h + th - 1;
         const auto [vx_lo, vx_hi] = row_tiles(d);
+        high.clear();
         for (int pass = 0; pass < 2; ++pass) {
             const bool high_pass = pass == 1;
-            for (std::int32_t vx = vx_lo; vx <= vx_hi; ++vx) {
+            // The second pass goes over the tiles with something high only, as the first one found them.
+            const std::int32_t tiles = high_pass ? static_cast<std::int32_t>(high.size()) : vx_hi - vx_lo + 1;
+            for (std::int32_t tile = 0; tile < tiles; ++tile) {
+                const std::int32_t vx = high_pass ? high[static_cast<std::size_t>(tile)] : vx_lo + tile;
                 const std::int32_t vy = d - vx;
                 const std::int32_t sx = (vx - vy + view_h - 1) * half_w;
                 std::uint32_t wx = 0;
@@ -1682,6 +1719,13 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 const auto veiled = static_cast<std::uint8_t>(layers.veil != nullptr ? veil_tile(vx, vy) : kLit);
                 if (wc.island != sim::World::kSea) {
                     map = &world.islands()[wc.island].map;
+                    if (!high_pass) {
+                        const assets::BuildingType* b =
+                            cell != nullptr && !cell->empty() ? buildings.by_sprite(cell->sprite) : nullptr;
+                        if ((b != nullptr && b->high) || layers.ghost_cells != nullptr) {
+                            high.push_back(vx);
+                        }
+                    }
                 }
                 if (!high_pass && (circle || covered)) {
                     add_outline(vx, vy, wx, wy, sx, row_bottom, cell);
@@ -1757,6 +1801,19 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 if (layers.south.count != 0 && map != nullptr && snow_free(world, world.islands()[wc.island])) {
                     for (std::size_t k = first; k < commands.size(); ++k) {
                         commands[k].sprite = layers.south.sprite(commands[k].sprite);
+                    }
+                }
+                if (layers.wide_roads != nullptr && cell != nullptr && !cell->empty()) {
+                    const assets::BuildingType* road = buildings.by_sprite(cell->sprite);
+                    if (road != nullptr && road->kind == assets::kind::kRoad) {
+                        if (const std::uint32_t corners =
+                                wide_road_corners(vx, vy, *road, cell->rotation + std::uint32_t{view.rotation});
+                            corners != 0) {
+                            const std::uint32_t look = road_look(wx, wy);
+                            for (std::size_t k = first; k < commands.size(); ++k) {
+                                commands[k].sprite = layers.wide_roads->sprite(commands[k].sprite, corners, look);
+                            }
+                        }
                     }
                 }
                 if (layers.docked_mouths != nullptr && cell != nullptr && !cell->empty()) {

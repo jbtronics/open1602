@@ -69,6 +69,15 @@ struct BuildingType {
     /// (its costs are paid), kNoRecord for everything else.
     static constexpr std::uint32_t kNoRecord = 0xFFFFFFFFU;
     std::uint32_t land_record = kNoRecord;
+    /// Open1602's own (own_buildings.toml `upgrade_of`): the record of the one building this one
+    /// replaces in place and is only built on, kNoRecord for the original's rule (`upgrade`).
+    std::uint32_t upgrade_from = kNoRecord;
+    /// Whether an order for this building on `old` replaces it where it stands. A later package may
+    /// have given either step of a storehouse another footprint: then it does not.
+    [[nodiscard]] bool upgrades(const BuildingType& old) const noexcept {
+        return upgrade_from != kNoRecord ? old.record == upgrade_from && old.size_x == size_x && old.size_y == size_y
+                                         : upgrade && old.kreuz_base == kreuz_base && old.id != id && old.kind == kind;
+    }
     /// Randwachs (value * 128 / 100): how well crops grow on this ground, 128 =
     /// the island's full fertility; the default 100 gives 128.
     std::uint8_t edge_growth = 128;

@@ -74,7 +74,7 @@ std::int64_t Engine::outflow(const AiPlayer& p) const {
     // of its cities, its army's upkeep and the inhabitants' goods it bought, a minute over the
     // horizon's last minutes (the tab "Handel").
     std::int64_t sum = military_cost(p);
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
+    const std::vector<std::int32_t>& costs = flows().costs;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         if (m_world.cities()[i].owner == p.player) {
             sum += costs[i];
@@ -134,7 +134,7 @@ std::int64_t Engine::young_colonies_gap(const AiPlayer& p) const {
     if (const assets::BuildingType* b = by_id(id::kontor(1)); b != nullptr) {
         expected = std::max<std::int64_t>(expected, b->running_cost);
     }
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
+    const std::vector<std::int32_t>& costs = flows().costs;
     std::int64_t gap = 0;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
@@ -252,28 +252,10 @@ std::int64_t Engine::gate_value(const AiPlayer& p, std::uint8_t good) const {
     return value;
 }
 
-namespace {
-
-/// The good a colony's crop is grown for, 0 for one that opens no class (ore, gold, cotton).
-// shortcut: the original's fixed crop and ware ids; upgrade (PM) to the table's chain from the crop's
-// field to a class's need when mods add crops, which P2.8's colony value then follows.
-std::uint8_t crop_good(std::uint8_t crop) {
-    switch (crop) {
-        case ware::kWineField:
-        case ware::kSugarField:
-            return ware::kAlcohol;
-        case ware::kTobaccoField:
-            return ware::kTobaccoGoods;
-        case ware::kSpiceField:
-            return ware::kSpices;
-        case ware::kCocoaField:
-            return ware::kCocoa;
-        default:
-            return 0;
-    }
+std::uint8_t Engine::crop_good(std::uint8_t field) const {
+    const Crop* crop = crop_of(field);
+    return crop != nullptr && crop->only_source ? crop->good : 0;
 }
-
-}  // namespace
 
 Inflow Engine::colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const {
     // shortcut: the colony covers what the home city lacks of the good, from the interim delivery

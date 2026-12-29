@@ -629,6 +629,14 @@ TEST_CASE("ai arena: a game saved while the computers build goes on as if never 
         run(sb, 3 * 60'000);
         CHECK(sa.state_hash() == sb.state_hash());
         CHECK(saved(sa.computers()) == saved(sb.computers()));
+
+        // The state put into a running game: nothing the computers remembered before counts.
+        const auto state = saved(sa.computers());
+        annokit::core::ByteReader reader(state);
+        REQUIRE(sa.computers().load(reader, sa.computers().state_version()));
+        run(sa, 60'000);
+        run(sb, 60'000);
+        CHECK(sa.state_hash() == sb.state_hash());
     }
 }
 
@@ -692,9 +700,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters; its
             // army against the strongest rival of either role, by level, and its staged raids.
             // Improved computers build again the houses and markets they lost, and a market for houses left without
-            // one.
+            // one. The fingerprint holds the goods statistics of the running quarter of an hour only.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x43915dafca399347ULL : 0x5bad92102dfc60ebULL);
+                               s.state_hash(), aggressors ? 0x65df9406007f53ccULL : 0x9098d59186fc23f8ULL);
         }
     }
 }
@@ -865,6 +873,7 @@ TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip 
         }
     };
     hold(5);
+    d.relation(kFirst, kSecond).trust = sim::kTrustMax;
     REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
     for (int step = 0; step < 18; ++step) {
         hold(5);
@@ -901,6 +910,23 @@ TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip 
     };
     CHECK(!offered_within(55));
     CHECK(offered_within(15));
+}
+
+TEST_CASE("ai arena: an improved computer takes its alliance offer back from one it no longer trusts") {
+    enum class Lost { kNothing, kTrust, kWord };
+    for (const Lost lost : {Lost::kNothing, Lost::kTrust, Lost::kWord}) {
+        Arena a;
+        a.world.player(kSecond)->role = sim::PlayerRole::Human;
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::Diplomacy& d = a.world.diplomacy();
+        run(s, 60'000);
+        REQUIRE(d.set_alliance(a.world, kFirst, kSecond, sim::Treaty::Offered, a.world.time_ms()));
+        d.relation(kFirst, kSecond).trade_mood = 20'000;
+        d.relation(kFirst, kSecond).trust = lost == Lost::kTrust ? 0 : sim::kTrustMax;
+        d.set_word_broken_ms(kSecond, lost == Lost::kWord ? a.world.time_ms() : 0);
+        run(s, 2 * 60'000);
+        CHECK((d.relation(kFirst, kSecond).alliance == sim::Treaty::Offered) == (lost == Lost::kNothing));
+    }
 }
 
 TEST_CASE("ai arena: an improved computer remembers an ally's ask for help through a save, the original's none") {
@@ -1085,7 +1111,7 @@ TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, 
         hashes[aggressors ? 1 : 0] = s.state_hash();
     }
     CHECK(hashes[0] == hashes[1]);
-    test::check_golden("classic arena after a minute", hashes[1], 0xcdb891027135e365ULL);
+    test::check_golden("classic arena after a minute", hashes[1], 0x4403c4f195955fcbULL);
     // A new game of improved computers deals the aggressor, also from the original's preset with
     // improved computers chosen; the original's computers never.
     sim::Rules preset = sim::Rules::original();

@@ -513,6 +513,24 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   shortest walk over open land from the beach (the straight line where none leads there, as
   through a forest), at the land's `Wegspeed`, every unit after the first slowed by the crowd on
   the way as the soldiers are.
+  A city without towers over the landing it attacks the same way: with as many ships as the hostile
+  soldiers it knows on the island take, about half as many again as guards of the same strength.
+  It sails from the island of its own with the most soldiers, which need not be its home. Those at guard
+  posts there are called to the port for it, and stay there while the
+  ships board. When all of them are too few it starts nothing. At least a third of them stays
+  at home as long as four go. A party has to be enough for the whole city: after the towers over its
+  way it goes for the others, so each of them counts with its walk there and its fire, and twice as many go as
+  that takes: on the way from one tower to the next few of them fire.
+  The soldiers it has ashore for one attack are at most 8, 16, 24 or 40 by the difficulty (as many
+  as it takes against a city with towers), and while there are fewer
+  another convoy may follow. The original's computers land with one ship at a time and at most 8.
+  In a war, or arming for one, it orders the ships whose holds those soldiers lack: up to 0, 1, 2
+  or 4 beyond its peacetime fleet by the difficulty, from its budget and never in debt. After the
+  war they carry goods.
+  When a war leaves its soldiers on an island without a city of its own, a ship takes them home;
+  only without gold are they disbanded there, as the original's computers do. After an attack whose ship reached the beach but landed nobody the city is left be at once.
+  An army beyond its budget shrinks as soon as the gold would be gone within half an hour, not only
+  in debt, though never while a war of its own gets anywhere.
   A city with no market and no Kontor standing falls with its towers, which its soldiers go for
   wherever they stand: then all its towers count as over the landing, whether or not they cover
   the beach or a way. A troop ship whose soldiers are too few calls the landing off and
@@ -726,13 +744,16 @@ The stances and the goal steer the army, the colonies and the peace offers.
 settler from the third level on, a trader only on the hardest; humans are spared on the easiest.
 From its main city on, with half an hour of peace since its last war, it first arms (its goal
 is military); once it has an army of six soldiers (`war_units`) and 1500 gold in hand
-(`war_money`), it declares war, keeps arming while the war lasts, and attacks the rival's cities as it attacks a human's: its ships land troops, its
+(`war_money`), and once the soldiers and ships it has there could take a city of the rival it knows, it declares war
+(short of ships alone, it orders those first), keeps arming while the war lasts, and attacks the rival's cities as it attacks a human's: its ships land troops, its
 soldiers on an island fight the enemy's and take its Kontor and houses. It makes no peace with its
 target and offers no trade while the war lasts. Every ten minutes it looks whether the war gets
 anywhere: the target has lost a twentieth of its inhabitants (a city counts as fifty), or troops
 of its landed since the last look. After three
 looks without progress, in debt, or once the target is gone, it offers peace; the other side signs
-it as long as its mood is above -20. The original's computers never fight each other.
+it as long as its mood is above -20. The original's computers never fight each other; with the
+game setting "Wars among computers" off (`computer_wars`), improved ones, the Aggressor
+included, start no war on another computer either, nor join an ally's.
 
 An Aggressor can stage an expedition once it has a main city. After a war it rests for
 30, 20, 15 or 10 minutes from easiest to hardest; the same rest holds before it joins an ally's
@@ -859,9 +880,10 @@ quarter of the budget to spare, and they train one unit at a time, and their swo
 tower of a build order costs upkeep too and is built only within the budget. Paying upkeep, they order one unit a look. A war plan starts only if that budget carries the soldiers it needs, and is
 declared only while its cities earn more than they cost. While a war of its own gets somewhere, or
 under threat, a computer accepts a deficit and gives up only at 2000 gold in debt; a war that
-failed a look ends in debt as before. An army beyond its budget only stops growing: disbanding
-costs gold, so a computer disbands only in debt (below), and only a soldier whose upkeep pays that
-cost back within half an hour.
+failed a look ends in debt as before. Beyond half the army its inhabitants call for it also trains
+nobody whose upkeep would use up its gold within an hour. An army beyond its budget otherwise only stops
+growing: disbanding costs gold, so a computer disbands only in debt (below) or when its gold would be gone
+within half an hour, and only a soldier whose upkeep pays that cost back within half an hour.
 While it is at its army's budget arming or at war, or its gold runs out (it loses gold, and at that
 rate would be in debt within an hour), it switches off the producers of
 what none of its cities needs now (no inhabitants want it, nothing of its own works it into a

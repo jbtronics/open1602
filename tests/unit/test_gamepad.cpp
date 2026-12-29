@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What a gamepad's buttons and sticks do in the game (engine/app/src/gamepad.hpp).
+// What a gamepad's buttons and sticks do in the game (engine/app/menus/src/gamepad.hpp).
 
 #include <cmath>
 #include <string>
@@ -181,6 +181,17 @@ TEST_CASE("gamepad: the D-pad takes the pointer to the nearest button that way")
     CHECK(!app::pad_navigate(0, 0, PadDirection::Down, {}));
 }
 
+TEST_CASE("pointer targets: the text field typed in tells the system's input method its place") {
+    ui::Form form;
+    form.set_scale(2.0);
+    form.field(1, ui::Rect{10, 20, 30, 10}, "a");
+    form.field(2, ui::Rect{10, 40, 30, 10}, "b");
+    form.set_focus(2);
+    ui::begin_pointer_targets(310, 205);
+    (void)form.mouse(10, 5, false);
+    CHECK((ui::typing_area() == ui::Rect{321, 281, 60, 20}));
+}
+
 TEST_CASE("gamepad: a form's buttons as targets on the screen, from the mouse's place in its region") {
     ui::Form form;
     form.set_scale(2.0);
@@ -192,7 +203,7 @@ TEST_CASE("gamepad: a form's buttons as targets on the screen, from the mouse's 
     (void)form.mouse(10, 5, false);
     (void)form.mouse(10, 5, false);  // seen twice: once in the list
     REQUIRE(ui::pointer_targets().size() == 1);
-    CHECK((ui::pointer_targets()[0] == ui::Rect{320, 240, 60, 20}));
+    CHECK((ui::pointer_targets()[0] == ui::Rect{321, 241, 60, 20}));  // where it is drawn
     ui::begin_pointer_targets(0, 0);
     CHECK(ui::pointer_targets().empty());
     ui::cover_pointer_targets({0, 0, 100, 100});  // the keyboard on the screen, over a window's buttons

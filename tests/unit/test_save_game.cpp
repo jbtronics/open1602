@@ -4,10 +4,14 @@
 // that does not hold together.
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string_view>
+#include <vector>
 
 #include "../test_framework.hpp"
 #include "golden.hpp"
@@ -231,6 +235,28 @@ TEST_CASE("save game: the fingerprint of the running game sees every tile, and o
     CHECK(other.state_hash() == built);
 }
 
+TEST_CASE("save game: the fingerprint sees a good booked differently, without the closed samples") {
+    const auto buildings = make_buildings();
+    const assets::FigureTable figures;
+    sim::World world = make_world(buildings);
+    sim::Simulation simulation(world, buildings, figures);
+    sim::City* city = world.city(0, 0);
+    REQUIRE(city != nullptr);
+    sim::GoodsLedger& ledger = city->ledger;
+    ledger.add(3, sim::GoodsFlow::Produced, 32);
+    const std::uint64_t booked = simulation.state_hash();
+    ledger.add(3, sim::GoodsFlow::Produced, 32);
+    CHECK(simulation.state_hash() != booked);
+    // Still seen after the minute closed.
+    sim::GoodsLedger other = ledger;
+    other.add(3, sim::GoodsFlow::Produced, 1);
+    ledger.close_minute({});
+    const std::uint64_t closed = simulation.state_hash();
+    other.close_minute({});
+    ledger = other;
+    CHECK(simulation.state_hash() != closed);
+}
+
 TEST_CASE("save game: the players' stored groups come back, outside the game's fingerprint (UGRP)") {
     const auto buildings = make_buildings();
     const assets::FigureTable figures;
@@ -286,6 +312,12 @@ TEST_CASE("save game: the content packages a game uses come back in their order 
     REQUIRE(loaded.ok());
     REQUIRE(loaded->packages().has_value());
     CHECK(*loaded->packages() == packages);
+    // Named also by a game whose packages this computer lacks; nothing by one without a list or a
+    // damaged one.
+    CHECK(sim::saved_packages(*bytes) == packages);
+    CHECK(!sim::saved_packages(*without).has_value());
+    bytes->back() ^= 0xFF;
+    CHECK(!sim::saved_packages(*bytes).has_value());
 }
 
 TEST_CASE("save game: fight counters beyond 65 535 come back whole, smaller ones keep SCOR 1 (LC-9)") {
@@ -510,6 +542,27 @@ TEST_CASE("save game: a list grows with the records the data holds, not with its
     CHECK(list[1] == 6);
 }
 
+TEST_CASE("save game: records of a few bytes cannot take memory without end") {
+    struct Large {
+        std::array<std::uint8_t, std::size_t{16} << 20U> bytes;
+    };
+    // 100 records of a byte each, 16 MiB in memory: more than a reader gives out.
+    std::vector<std::uint8_t> data(104, 0);
+    data[0] = 100;
+    annokit::core::ByteReader reader(data);
+    sim::StateIn in(reader);
+    std::size_t read = 0;
+    const std::size_t most = sim::StateIn::kMaxMemory / sizeof(Large);
+    while (in.take_memory(sizeof(Large))) {
+        ++read;
+    }
+    CHECK(read == most);
+    CHECK(!in.ok());
+    std::vector<Large> list;
+    in.list(list, 1, [&](Large&) { in.u8(); });
+    CHECK(list.empty());
+}
+
 TEST_CASE("save game: an island far outside the world or a world beyond the limit is refused") {
     const auto buildings = make_buildings();
     sim::World world(100, 100);
@@ -565,6 +618,27 @@ TEST_CASE("save game: a world whose references do not hold is refused (validate)
     CHECK(refused([](sim::World& w) { w.soldiers()[3].island = 2; }));
     CHECK(refused([](sim::World& w) { w.soldiers()[4].pos_x = 900 * 4096; }));
     CHECK(refused([](sim::World& w) { w.island(1).craters.push_back(sim::Crater{30, 0, 0}); }));
+    CHECK(refused([](sim::World& w) {
+        w.city(0, 0)->warehouse_x = 30;  // the island is 30 x 20
+        w.city(0, 0)->warehouse_y = 0;
+    }));
+    // Lava: a flight that ends before it began or that would take millions of legs to catch up.
+    const auto lava = [&](const auto& change) {
+        return refused([&](sim::World& w) {
+            sim::LavaLump p;
+            p.launch_us = p.leg_start_us = p.leg_end_us = w.time_ms() * 1000;
+            change(p);
+            w.volcanoes().lava.push_back(p);
+        });
+    };
+    CHECK(!lava([](sim::LavaLump&) {}));
+    CHECK(lava([](sim::LavaLump& p) { p.launch_us = p.leg_end_us + 1; }));
+    CHECK(lava([](sim::LavaLump& p) { p.launch_us = p.leg_start_us = p.leg_end_us = 0; }));
+    CHECK(lava([](sim::LavaLump& p) { p.leg_end_us += 1'000'000'000; }));
+    CHECK(lava([](sim::LavaLump& p) { p.heading = 64; }));
+    CHECK(lava([](sim::LavaLump& p) { p.tilt = 32; }));
+    CHECK(lava([](sim::LavaLump& p) { p.speed = std::int64_t{1} << 40; }));
+    CHECK(lava([](sim::LavaLump& p) { p.x = std::numeric_limits<std::int64_t>::max(); }));
     // Ids are unique and below the next one; island numbers are unique; at most 254 players.
     CHECK(refused([](sim::World& w) { w.ships()[6].id = w.ships()[5].id; }));
     CHECK(refused([](sim::World& w) { w.set_next_ship_id(0xFFFFFFFFU); }));
@@ -581,6 +655,40 @@ TEST_CASE("save game: a world whose references do not hold is refused (validate)
         house.y = 20;
         w.add_house(house);
     }));
+}
+
+TEST_CASE("save game: a city or a free production twice is refused") {
+    const auto buildings = make_buildings();
+    const auto loads = [&](const auto& damage) {
+        sim::World world = make_world(buildings);
+        damage(world);
+        const auto bytes = sim::write_game(world, buildings);
+        REQUIRE(bytes.ok());
+        return sim::read_game(*bytes, buildings).ok();
+    };
+    sim::Production unused;
+    unused.used = false;
+    const std::vector<sim::Production> productions(2, unused);
+    CHECK(loads([&](sim::World& w) { w.set_productions(productions, {0, 1}); }));
+    CHECK(!loads([&](sim::World& w) { w.set_productions(productions, {1, 1}); }));
+    CHECK(!loads([](sim::World& w) { w.add_city(sim::City(w.cities()[0])); }));
+}
+
+TEST_CASE("save game: ships and units are found in a list replaced as a whole") {
+    sim::World world(100, 100);
+    std::vector<sim::Ship> ships(2);
+    ships[0].id = 1;
+    ships[1].id = 2;
+    world.set_next_ship_id(4);
+    world.set_ships(ships);
+    REQUIRE(world.ship(2) != nullptr);
+    // Another list of the same length at the same place, as after moving a copy back.
+    std::vector<sim::Ship> taken = std::move(world.ships());
+    taken[1].id = 3;
+    world.set_ships(std::move(taken));
+    CHECK(world.ship(2) == nullptr);
+    REQUIRE(world.ship(3) != nullptr);
+    CHECK(world.ship(3)->id == 3);
 }
 
 TEST_CASE("save game: a damaged state of the running game is refused when loading (SIMU)") {
@@ -648,6 +756,35 @@ void fix_crc(annokit::core::Bytes& bytes) {
 
 }  // namespace
 
+TEST_CASE("save game: looking whether the running game's state can be read leaves the world as it was") {
+    const auto buildings = make_buildings();
+    const assets::FigureTable figures;
+    sim::World world = make_world(buildings);
+    world.city(0, 0)->capacity = 777;  // no warehouse stands: a Simulation counts 0
+    sim::Rules rules;
+    rules.map_visibility = sim::MapVisibility::MapFog;
+    sim::Simulation simulation(world, buildings, figures, rules);
+    simulation.tick();
+    world.city(0, 0)->capacity = 777;
+    const auto bytes = sim::write_game(world, buildings, &simulation, sim::SaveOptions{false});
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, buildings, nullptr, &figures);
+    REQUIRE(loaded.ok());
+    CHECK(loaded->city(0, 0)->capacity == 777);
+    CHECK(!loaded->fertile_fields());
+    const std::uint64_t before = test::world_hash(*loaded, buildings);
+    CHECK(sim::Simulation::state_readable(*loaded, buildings, figures));
+    CHECK(test::world_hash(*loaded, buildings) == before);
+
+    // What the human players see (VISN) is looked at too: a width that is not the world's.
+    annokit::core::Bytes damaged = *bytes;
+    const std::size_t at = part_at(damaged, "VISN");
+    REQUIRE(at != 0);
+    damaged[at + 12] ^= 0x01;
+    fix_crc(damaged);
+    CHECK(!sim::read_game(damaged, buildings, nullptr, &figures).ok());
+}
+
 TEST_CASE("save game: games of every earlier state version load and run on as they did (DS-3)") {
     if (!annokit::core::has_zlib()) {
         return;  // the stored games are packed
@@ -673,7 +810,7 @@ TEST_CASE("save game: games of every earlier state version load and run on as th
             simulation.tick();
         }
         test::check_golden(("state version " + std::to_string(version)).c_str(), test::world_hash(*loaded, buildings),
-                           version <= 3 ? 0x7e30a1c7c2cb3da9ULL : 0x1f5a608d9972b0a3ULL);
+                           version <= 3 ? 0xb897cfdc14500680ULL : 0x1f5a608d9972b0a3ULL);
 
         // Saved in parts, it comes back with the same game.
         auto parts = sim::write_game(*loaded, buildings, &simulation, sim::SaveOptions{false});

@@ -90,6 +90,8 @@ void log_to_file() {
 #else
     stream = std::freopen(log.c_str(), "w", stderr);
     if (stream == nullptr) {
+        // The failed call closed stderr: the next file opened would get its number, and the messages.
+        [[maybe_unused]] FILE* none = std::freopen("/dev/null", "w", stderr);
         return;
     }
 #endif

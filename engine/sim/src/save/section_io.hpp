@@ -364,6 +364,9 @@ inline constexpr std::uint16_t kPackageUnits = 6;
 /// FLEE version 7: every shipyard also names the ship of a package it builds
 /// (CostBuilding::order_figure, 0 for the original's). The writer takes it only when a yard builds one.
 inline constexpr std::uint16_t kPackageShips = 7;
+/// FLEE version 8: every hold also has the health of a second unit (CargoSlot::second, 0 for none).
+/// The writer takes it only when a hold carries two.
+inline constexpr std::uint16_t kUnitPairs = 8;
 /// XPLR version 2: who knows a deposit as a list of 32-bit words (assets::SlotSet), not one word, for
 /// games of more than 32 players. The writer takes it only when a player beyond the 32nd knows one.
 inline constexpr std::uint16_t kWideDepositKnowledge = 2;
@@ -469,6 +472,9 @@ void write_give_up_counts(Writer& out, const World& w);
 /// The version of GLDG: kLedgerWithheld if a ledger booked GoodsFlow::Withheld, else 1.
 [[nodiscard]] std::uint16_t ledgers_version(const World& w);
 void write_ledgers(Writer& out, const World& w, std::uint16_t version);
+/// The goods statistics for the game's fingerprint: what was booked in the running quarter of an hour.
+/// The closed samples, several MB in a late game, are made of it alone and were compared then.
+void write_ledgers_fingerprint(Writer& out, const World& w);
 [[nodiscard]] std::vector<Decoded::CityLedger> read_ledgers(Reader& in, std::uint16_t version);
 void write_productions(Writer& out, const World& w);
 [[nodiscard]] Decoded::ProductionPart read_productions(Reader& in);
@@ -486,9 +492,10 @@ void write_ships(Writer& out, const World& w);
 [[nodiscard]] std::vector<Ship> read_ships(Reader& in);
 void write_fleet(Writer& out, const World& w, std::uint16_t version);
 [[nodiscard]] Decoded::FleetPart read_fleet(Reader& in, std::uint16_t version);
-/// The version of FLEE: kPackageUnits if a hold carries a unit of a package, kPlunderedFlag if a ship under the white
-/// flag has been plundered, kWideDiscovered if an island number needs 16 bits, kRouteWares if a stop has a ware beyond
-/// the original's three, kLongRoutes if a route has a stop beyond the original's four, 1 otherwise.
+/// The version of FLEE: kUnitPairs if a hold carries two units, kPackageUnits if a hold carries a unit of a package,
+/// kPlunderedFlag if a ship under the white flag has been plundered, kWideDiscovered if an island number needs 16 bits,
+/// kRouteWares if a stop has a ware beyond the original's three, kLongRoutes if a route has a stop beyond the
+/// original's four, 1 otherwise.
 [[nodiscard]] std::uint16_t fleet_version(const World& w);
 
 // army.cpp: SOLD (files older than ARMY, read only), ARMY.

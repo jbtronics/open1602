@@ -576,7 +576,7 @@ void city_metrics(const sim::World& world, const assets::BuildingTable& building
                 continue;
             }
             const sim::Catchment area = sim::catchment_of(b, in.rotation, sim::TilePos{in.x, in.y});
-            const std::vector<std::uint8_t>& circle = sim::circle_table(area.radius);
+            const std::vector<std::uint8_t>& circle = sim::circle_table(static_cast<std::uint8_t>(area.radius));
             Work one;
             for (std::uint32_t j = 0; j < area.height(); ++j) {
                 for (std::uint32_t i = 0; i < area.width(); ++i) {
@@ -947,7 +947,7 @@ int cmd_set_rules(const Args& args) {
     if (!bytes) {
         return fail(bytes.error());
     }
-    if (auto status = annokit::core::write_file(out, *bytes); !status) {
+    if (auto status = publish_file(out, *bytes, false); !status) {
         return fail(status.error());
     }
     std::printf("%s: several Kontors per city %s\n", out.string().c_str(), rules.more_kontors ? "on" : "off");
@@ -955,11 +955,7 @@ int cmd_set_rules(const Args& args) {
 }
 
 int cmd_aggressor(const Args& args) {
-    // Only its own options: a mistyped --player would otherwise make every computer an aggressor.
-    const bool known = std::ranges::all_of(args.options, [](const auto& o) {
-        return o.first == "--player" || o.first == "--overwrite" || o.first == "--mods";
-    });
-    if (!known || args.positional.empty() || args.positional.size() > 2 ||
+    if (args.positional.empty() || args.positional.size() > 2 ||
         (args.options.contains("--player") && !args.number("--player"))) {
         return usage();
     }

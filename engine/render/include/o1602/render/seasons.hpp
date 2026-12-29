@@ -9,10 +9,13 @@
 // (season_fade.hpp).
 #pragma once
 
+#include <array>
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -53,9 +56,11 @@ struct CalendarDay {
 [[nodiscard]] float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noexcept;
 
 /// The sprites of the buildings `pick` takes, in ranges (first sprite, count); a sprite that any
-/// other building has as well is left out (a building on a field's sprite is no field).
+/// other building has as well is left out (a building on a field's sprite is no field), but with
+/// `shared`.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> building_sprite_ranges(
-    const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick);
+    const assets::BuildingTable& buildings, const std::function<bool(const assets::BuildingType&)>& pick,
+    bool shared = false);
 
 /// The sprites of the terrain sheet that are nature, in ranges (first sprite, count): ground,
 /// forest, fields, slopes, rivers, the coast and the sea. Snow covers them wholly; on the others
@@ -91,7 +96,8 @@ enum class LeafTone : std::uint8_t { Green, Golden, Red, Brown, Yellow };
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites(const assets::BuildingTable& buildings);
 
 /// The walls', palisades', gates', towers' and bridges' sprites, in ranges like nature_sprites: the
-/// faces of their stakes and planks share the colours of shingles, so snow lies only on their tops.
+/// faces of their stakes and planks share the colours of shingles, so snow lies only on their tops. The
+/// ruins' too, which have no roofs left.
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings);
 
 /// A sprite of a building of several tiles and the tile it lies on, counted from the building's
@@ -125,8 +131,10 @@ struct BuildingPicture {
 /// a thin cap only, so the wall of a gable stays bare. Its
 /// edges are soft. The ground at the sprite's foot (a building's plate, a road) is left to the
 /// grass's snow: the bottom rows of the sprite, or the pixels `foot` marks (one byte each, not 0:
-/// the foot) for a picture made of several sprites. With `tops_only` (walls, wall_sprites) wood
-/// takes snow only on its very tops.
+/// the foot) for a picture made of several sprites. Where red tiles or green copper (bare, as ever)
+/// make up a fair share of the building they are its roofs, and the other colours stay bare as its
+/// walls and columns. With `tops_only` (wall_sprites) wood, slate and blue take snow only on their
+/// very tops.
 void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom,
                    bool tops_only = false, std::span<const std::uint8_t> foot = {});
 
@@ -144,18 +152,50 @@ public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                  const std::vector<bool>& ground = {}, std::vector<bool> forest = {}, std::uint32_t zoom = 0,
                  std::vector<bool> bare = {}, std::vector<bool> walls = {}, std::vector<std::uint8_t> tones = {},
-                 std::vector<BuildingPicture> pictures = {});
+                 std::vector<BuildingPicture> pictures = {}, std::span<const assets::Rgba> palette = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
-        m_source.size(i, width, height);
+        m_source.size(winter_picture(i).value_or(i), width, height);
     }
+    void prepare(const std::atomic<bool>* cancel = nullptr) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
+    [[nodiscard]] bool full_colour() const override { return true; }
+
+    struct ColourEntry {
+        std::uint32_t key = 0xFFFFFFFFU;
+        assets::Rgba seasonal{};
+        assets::Rgba cold{};
+        assets::Rgba snowy{};
+        float meadow_w = 0.0F;
+        float green_w = 0.0F;
+        float value = 0.0F;
+        std::uint8_t flags = 0;  ///< 1 grass, 2 dark grass, 4 sandy, 8 red tiles
+    };
+
+    /// Sprites with a winter picture of their own (a package's), shown as it is in winter: `count`
+    /// from `first` on are drawn as those from `winter` on.
+    struct WinterPicture {
+        std::uint32_t first = 0;
+        std::uint32_t count = 0;
+        std::uint32_t winter = 0;
+    };
+    void set_winter_pictures(std::vector<WinterPicture> pictures) { m_winter_pictures = std::move(pictures); }
 
 private:
+    [[nodiscard]] std::optional<std::uint32_t> winter_picture(std::uint32_t i) const noexcept {
+        for (const WinterPicture& w : m_winter_pictures) {
+            if (m_season == Season::Winter && i >= w.first && i - w.first < w.count) {
+                return w.winter + (i - w.first);
+            }
+        }
+        return std::nullopt;
+    }
     void colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
     /// The sprites of picture `p` with their grass and snow, in its order (empty: not decoded).
     [[nodiscard]] std::vector<std::vector<std::uint8_t>> snow_picture(std::size_t p) const;
     void colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
+    [[nodiscard]] const ColourEntry* find_colour(std::uint32_t key) const noexcept;
+    [[nodiscard]] std::uint8_t grass_kind(std::uint32_t key) const noexcept;
     static std::uint32_t rgb_key(assets::Rgba c) noexcept;
 
     const SpriteSource& m_source;
@@ -166,12 +206,17 @@ private:
     std::vector<bool> m_ground;
     std::vector<bool> m_bare;
     std::vector<bool> m_walls;
-    std::vector<std::uint8_t> m_tones;        ///< autumn_tree_tones
-    std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
-    std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
-    std::vector<BuildingPicture> m_pictures;  ///< those that take snow
-    std::vector<std::int32_t> m_picture_of;   ///< per sprite: its picture, -1 none
-    // The sprites of a picture are made together: the others wait in m_made for their turn.
+    std::vector<std::uint8_t> m_tones;                ///< autumn_tree_tones
+    std::vector<std::uint32_t> m_grass;               ///< the ground's grass colours (rgb_key), sorted
+    std::vector<std::uint32_t> m_dark_grass;          ///< its dark greens (rgb_key), sorted
+    std::array<std::uint32_t, 1024> m_grass_table{};  ///< open hash: key << 2 | kind (1 grass, 2 dark), 0xFFFFFFFF free
+    std::vector<ColourEntry> m_colours;               ///< 1024-slot open hash for palette colours (empty if no palette)
+    std::vector<BuildingPicture> m_pictures;          ///< those that take snow
+    std::vector<WinterPicture> m_winter_pictures;
+    std::vector<std::int32_t> m_picture_of;  ///< per sprite: its picture, -1 none
+    // Pre-made multi-tile pictures (prepare()) so atlas workers do not wait on each other.
+    mutable std::vector<std::vector<std::uint8_t>> m_premade;
+    // On-demand fallback when pixels() is called without prepare().
     mutable std::mutex m_mutex;
     mutable std::condition_variable m_picture_done;
     mutable std::vector<std::uint8_t> m_making;  ///< per picture: being made by a thread
@@ -202,6 +247,7 @@ public:
         return static_cast<std::uint32_t>(m_docks.size()) * kDockVariants;
     }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
+    void prepare(const std::atomic<bool>* cancel = nullptr) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
     /// The table with the pictures counted from this source's first at `base`.
     [[nodiscard]] DockSnowTable table(std::uint32_t base) const;
@@ -210,6 +256,9 @@ private:
     const SpriteSource& m_winter;
     std::uint32_t m_zoom;
     std::vector<std::uint32_t> m_docks;
+    mutable std::mutex m_cache_mutex;
+    mutable std::vector<std::vector<std::uint8_t>> m_cached;  ///< decoded base winter dock sprite per m_docks entry
+    mutable std::vector<std::uint8_t> m_cache_state;          ///< 0 uncached, 1 ok, 2 failed
 };
 
 /// The docks of the map's commands drawn in the picture of their place (DockSnowTable).
@@ -221,7 +270,7 @@ void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table);
 class SouthWinterSource final : public SpriteSource {
 public:
     /// `summer`: the terrain in summer's colours; `nature` as for SeasonSource.
-    SouthWinterSource(const SpriteSource& summer, std::vector<bool> nature);
+    SouthWinterSource(const SpriteSource& summer, std::vector<bool> nature, std::span<const assets::Rgba> palette = {});
     [[nodiscard]] std::uint32_t count() const override { return m_summer.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_summer.size(i, width, height);
@@ -229,15 +278,21 @@ public:
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
 
 private:
+    struct ColdEntry {
+        std::uint32_t key = 0xFFFFFFFFU;
+        assets::Rgba cold{};
+    };
     const SpriteSource& m_summer;
     std::vector<bool> m_nature;
+    std::vector<ColdEntry> m_cold;  ///< 1024-slot open hash for palette colours
 };
 
 /// The sprites of `source` that differ from those of `other`, of the `candidates` (one flag per
 /// sprite); the others are empty.
 class ChangedSource final : public SpriteSource {
 public:
-    ChangedSource(const SpriteSource& source, const SpriteSource& other, const std::vector<bool>& candidates);
+    ChangedSource(const SpriteSource& source, const SpriteSource& other, const std::vector<bool>& candidates,
+                  const std::atomic<bool>* cancel = nullptr);
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override { return m_source.pixels(i, rgba); }

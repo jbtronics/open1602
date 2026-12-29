@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Winter snow drawn by hand (Open1602) on the buildings of the natives and the pirates: their clay,
-// thatch and planks share the colours of their walls, so the snow of the other buildings, found by
-// the colours of their roofs (snow_on_roofs), would miss their roofs or run down their walls.
+// Winter snow drawn by hand (Open1602) on the buildings whose walls share the colours of their roofs:
+// the natives' and the pirates' (clay, thatch, planks) and many of the players' (slate, shingles,
+// plaster in the shade). The snow of the others, found by the colours of their roofs (snow_on_roofs),
+// would miss these roofs or run down the walls.
 #pragma once
 
 #include <algorithm>
@@ -49,8 +50,9 @@ struct SnowShape {
 /// How thick the snow of `shapes` lies on each pixel, 0 .. 1 (soft and uneven at its edges; -1: bare), either
 /// that on the ground (`kind` Ground: the outlines alone) or that on the building, of a picture of
 /// `width` x `height` at zoom level `zoom` whose upper left pixel is (left, top) from the points' origin.
+/// With `rgba` (width * height * 4) given, transparent pixels are left at 0.
 [[nodiscard]] std::vector<float> snow_cover(std::span<const SnowShape> shapes, SnowShape::Kind kind, std::int32_t left,
                                             std::int32_t top, std::uint32_t width, std::uint32_t height,
-                                            std::uint32_t zoom);
+                                            std::uint32_t zoom, std::span<const std::uint8_t> rgba = {});
 
 }  // namespace o1602::render

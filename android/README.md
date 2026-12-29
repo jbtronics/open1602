@@ -73,7 +73,7 @@ The first build fetches SDL's Android package (checked against its hash) and ann
 - `SetupActivity`, `GameImport`: ask for the game's folder and copy it. The engine reads plain files,
   which Android gives an app only inside its own folder.
 - `GameActivity`: SDL's activity; passes `--game-dir`.
-- `engine/app/src/touch_gestures.*`: what the fingers mean, without a platform and with tests;
+- `engine/app/menus/src/touch_gestures.*`: what the fingers mean, without a platform and with tests;
   `touch_input.*` feeds it SDL's events and pushes mouse events.
 - `DisplaySettings` has other defaults here: full screen, sprites with one byte per pixel (a quarter of the
   video memory), no edge scrolling.

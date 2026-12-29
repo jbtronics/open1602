@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdlib>
+#include <new>
 #include <span>
 #include <string>
 #include <vector>
@@ -13,6 +15,7 @@
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/cod.hpp"
 #include "o1602/render/seasons.hpp"
+#include "o1602/render/sprite_atlas.hpp"
 
 using namespace o1602;
 
@@ -134,6 +137,20 @@ TEST_CASE("seasons: a source in the colours of a season, sizes and count as they
     REQUIRE(winter.pixels(1, rgba));  // the roof as it was
     CHECK(rgba[0] == kRoof.r);
     CHECK(rgba[1] == kRoof.g);
+}
+
+TEST_CASE("seasons: a winter picture of its own is drawn as it is, in winter only") {
+    const Pixels source;
+    std::vector<std::uint8_t> rgba;
+    render::SeasonSource winter(source, render::Season::Winter, {true, false});
+    winter.set_winter_pictures({{0, 1, 1}});
+    REQUIRE(winter.pixels(0, rgba));
+    CHECK(rgba[0] == kRoof.r);
+    CHECK(rgba[1] == kRoof.g);
+    render::SeasonSource autumn(source, render::Season::Autumn, {true, false});
+    autumn.set_winter_pictures({{0, 1, 1}});
+    REQUIRE(autumn.pixels(0, rgba));
+    CHECK(rgba[0] != kRoof.r);  // the grass
 }
 
 TEST_CASE("seasons: sand and dark shading under snow stay apart from the snow on the grass") {
@@ -564,9 +581,10 @@ TEST_CASE("seasons: in winter a forest's dark branches show through the snow") {
     CHECK(forest[12 * 4] + 40 < meadow[12 * 4]);  // the branch darker than the snow around it
 }
 
-TEST_CASE("seasons: snow on red tiles and on slate under the sky, not on a wall below a roof") {
+TEST_CASE("seasons: snow on red tiles, not on a wall below or beside their roof") {
     // 21 x 60, open sky above row 5. Left (x 0..9): red tiles over a dark grey wall; x 10 plaster;
-    // right (x 11..20): slate from the sky down to row 44; plaster below both, the plate at the foot.
+    // right (x 11..20): a wall in slate's colours from the sky down to row 44; plaster below both, the plate at the
+    // foot.
     constexpr std::uint32_t kW = 21;
     constexpr std::uint32_t kH = 60;
     constexpr assets::Rgba kSlate{60, 64, 72, 255};
@@ -594,8 +612,7 @@ TEST_CASE("seasons: snow on red tiles and on slate under the sky, not on a wall 
     CHECK(rgba[at(4, 15)] > 180);  // the tiles under snow
     CHECK(rgba[at(4, 15) + 1] > 180);
     CHECK(rgba[at(4, 30)] == summer[at(4, 30)]);    // the wall below them as it was
-    CHECK(rgba[at(15, 8)] > 150);                   // the slate at the top under snow
-    CHECK(rgba[at(15, 42)] == summer[at(15, 42)]);  // far below the sky bare
+    CHECK(rgba[at(15, 8)] == summer[at(15, 8)]);    // the one beside them too, up to its top
     CHECK(rgba[at(10, 50)] == summer[at(10, 50)]);  // the plaster as it was
 }
 
@@ -646,28 +663,25 @@ TEST_CASE("seasons: a slate roof lies under snow down to its eaves, deeper than 
 }
 
 TEST_CASE("seasons: a blue roof under snow, a green copper roof bare") {
-    // Two roofs side by side under the sky, 10 x 20 each, a column of plaster between them.
-    constexpr std::uint32_t kW = 21;
+    constexpr std::uint32_t kW = 10;
     constexpr std::uint32_t kH = 60;
     constexpr assets::Rgba kBlue{70, 110, 190, 255};
     constexpr assets::Rgba kCopper{40, 170, 150, 255};
     constexpr assets::Rgba kPlaster{220, 210, 180, 255};
-    std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
-    const auto at = [&](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * kW + x) * 4; };
-    for (std::uint32_t y = 5; y < kH; ++y) {
-        for (std::uint32_t x = 0; x < kW; ++x) {
-            const assets::Rgba c = y >= 25 || x == 10 ? kPlaster : x < 10 ? kBlue : kCopper;
-            rgba[at(x, y)] = c.r;
-            rgba[at(x, y) + 1] = c.g;
-            rgba[at(x, y) + 2] = c.b;
-            rgba[at(x, y) + 3] = 255;
+    for (const assets::Rgba roof : {kBlue, kCopper}) {  // of 20 rows under the sky
+        std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+        for (std::size_t p = std::size_t{5} * kW; p < std::size_t{kW} * kH; ++p) {
+            const assets::Rgba c = p >= std::size_t{25} * kW ? kPlaster : roof;
+            rgba[p * 4] = c.r;
+            rgba[p * 4 + 1] = c.g;
+            rgba[p * 4 + 2] = c.b;
+            rgba[p * 4 + 3] = 255;
         }
+        render::snow_on_roofs(rgba, kW, kH, 0);
+        const std::size_t at = (std::size_t{15} * kW + 4) * 4;
+        CHECK((rgba[at] > 180) == (roof.r == kBlue.r));
+        CHECK((rgba[at + 1] == roof.g) == (roof.r == kCopper.r));
     }
-    const std::vector<std::uint8_t> summer = rgba;
-    render::snow_on_roofs(rgba, kW, kH, 0);
-    CHECK(rgba[at(4, 15)] > 180);                   // the blue roof white
-    CHECK(rgba[at(16, 15)] == summer[at(16, 15)]);  // the copper as it was
-    CHECK(rgba[at(16, 15) + 1] == summer[at(16, 15) + 1]);
 }
 
 TEST_CASE("seasons: a dock in winter lies wholly under a thin, even cover of snow, its stone showing through") {
@@ -1022,7 +1036,7 @@ TEST_CASE("seasons: the natives' and the pirates' buildings have snow drawn in e
     }
     CHECK(!render::drawn_snow(22241, 0).empty());  // the tower of a single tile, on land and on the beach
     CHECK(!render::drawn_snow(22242, 0).empty());
-    CHECK(render::drawn_snow(20601, 0).empty());
+    CHECK(render::drawn_snow(20501, 0).empty());
 
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
     const auto table = assets::BuildingTable::from_cod(
@@ -1039,6 +1053,56 @@ TEST_CASE("seasons: the natives' and the pirates' buildings have snow drawn in e
     CHECK(pictures[1].snow.data() == render::drawn_snow(22202, 1).data());
     CHECK(pictures[4].sprites.front().sprite == 40);
     CHECK(!pictures[4].snow.empty());
+}
+
+TEST_CASE("seasons: players' buildings with walls like their roofs have snow drawn in every rotation") {
+    for (const std::uint32_t building :
+         {20311U, 20313U, 20315U, 20503U, 20527U, 20601U, 20611U, 20655U, 20805U, 22003U, 22101U, 22105U, 22111U}) {
+        for (std::uint32_t r = 0; r < 4; ++r) {
+            CHECK(!render::drawn_snow(building, r).empty());
+        }
+    }
+    // One picture for several sides or buildings: the same shapes.
+    CHECK(render::drawn_snow(20311, 3).data() == render::drawn_snow(20311, 0).data());
+    CHECK(render::drawn_snow(20611, 2).data() == render::drawn_snow(20605, 0).data());
+    CHECK(render::drawn_snow(22101, 3).data() == render::drawn_snow(22101, 1).data());
+}
+
+TEST_CASE("seasons: columns in the colours of slate stay bare beside a roof of red tiles or copper") {
+    // 40 x 60, open sky above row 5: a roof on the left, on the right a wall of slate's colours up to the sky.
+    constexpr std::uint32_t kW = 40;
+    constexpr std::uint32_t kH = 60;
+    constexpr assets::Rgba kStone{60, 64, 72, 255};
+    for (const assets::Rgba roof : {kRoof, assets::Rgba{40, 170, 150, 255}, kStone}) {
+        std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+        for (std::uint32_t y = 5; y < kH; ++y) {
+            for (std::uint32_t x = 0; x < kW; ++x) {
+                const assets::Rgba c = x < 20 && y < 25 ? roof : kStone;
+                const std::size_t at = (std::size_t{y} * kW + x) * 4;
+                rgba[at] = c.r;
+                rgba[at + 1] = c.g;
+                rgba[at + 2] = c.b;
+                rgba[at + 3] = 255;
+            }
+        }
+        render::snow_on_roofs(rgba, kW, kH, 0);
+        const std::size_t wall = (std::size_t{10} * kW + 30) * 4;
+        CHECK((rgba[wall] == kStone.r) == (roof.r != kStone.r));  // alone it is a slate roof under snow
+    }
+}
+
+TEST_CASE("seasons: a ruin takes snow only on its tops, as a wall") {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const auto table = assets::BuildingTable::from_cod(
+        assets::cod::parse("Objekt: HAUS\n"
+                           "  @Nummer: 0\n  Id: 22121\n  Gfx: 10\n  Size: 1, 1\n  Kind: 14\n  Destroyflg: 1\n"
+                           "  @Nummer: +1\n  Id: 20501\n  Gfx: 50\n  Size: 1, 1\n  Kind: 14\n  Destroyflg: 0\n"
+                           "EndObj\n",
+                           types));
+    REQUIRE(table.ok());
+    const auto walls = render::wall_sprites(*table);
+    REQUIRE(walls.size() == 1);
+    CHECK(walls.front().first == 10);
 }
 
 TEST_CASE("seasons: drawn snow slides off the eaves unevenly, the same at each zoom level") {
@@ -1117,5 +1181,116 @@ TEST_CASE("seasons: drawn snow lies where it is drawn, bare stays as in summer, 
         CHECK(same(at(10, 56), kGrass));  // green, drawn bare
         CHECK(at(40, 56).b > 140);        // the shaded grass
         CHECK(at(50, 56).b > 180);        // the grass beside it
+    }
+}
+
+TEST_CASE("seasons: no memory for a building's picture ends neither the program nor the next try") {
+    class Short final : public render::SpriteSource {  // the first look at a picture fails
+    public:
+        mutable std::atomic<bool> fails{true};
+        [[nodiscard]] std::uint32_t count() const override { return 200; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override { width = height = 8; }
+        bool pixels(std::uint32_t, std::vector<std::uint8_t>& rgba) const override {
+            if (fails.exchange(false)) {
+                throw std::bad_alloc();
+            }
+            rgba.assign(std::size_t{8} * 8 * 4, 255);
+            return true;
+        }
+    };
+    const Short source;
+    const auto throws = [&](const auto& work) {
+        source.fails = true;
+        try {
+            work();
+        } catch (const std::bad_alloc&) {
+            return true;
+        }
+        return false;
+    };
+    const render::SeasonSource winter(source, render::Season::Winter, std::vector<bool>(200), {}, {}, 0, {}, {}, {},
+                                      {{.sprites = {{0, 0, 0}, {1, 1, 0}}}});
+    std::vector<std::uint8_t> rgba;
+    CHECK(throws([&] { (void)winter.pixels(0, rgba); }));
+    CHECK(winter.pixels(0, rgba));  // no longer waits for the try that failed
+
+    // The same on the threads of an atlas.
+    const render::SpriteSource* const sources[] = {&source};
+    CHECK(throws([&] { (void)render::SpriteAtlas::build(sources, 256); }));
+    CHECK(render::SpriteAtlas::build(sources, 256));
+}
+
+TEST_CASE("seasons: palette lookup matches direct calculation and prepare honours cancellation") {
+    const std::array<assets::Rgba, 6> palette{{{40, 140, 50, 255},
+                                               {25, 95, 35, 255},
+                                               {30, 130, 180, 255},
+                                               {180, 130, 80, 255},
+                                               {140, 50, 40, 255},
+                                               {90, 90, 95, 255}}};
+    class PaletteScene final : public render::SpriteSource {
+    public:
+        explicit PaletteScene(std::array<assets::Rgba, 6> pal) : m_pal(pal) {}
+        [[nodiscard]] std::uint32_t count() const override { return 4; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 16;
+            height = 16;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(16U * 16U * 4U, 0);
+            for (std::uint32_t y = 0; y < 16; ++y) {
+                for (std::uint32_t x = 0; x < 16; ++x) {
+                    const assets::Rgba c = m_pal[(x + y + i) % m_pal.size()];
+                    const std::size_t p = (std::size_t{y} * 16 + x) * 4;
+                    rgba[p] = c.r;
+                    rgba[p + 1] = c.g;
+                    rgba[p + 2] = c.b;
+                    rgba[p + 3] = 255;
+                }
+            }
+            return true;
+        }
+
+    private:
+        std::array<assets::Rgba, 6> m_pal;
+    };
+    const PaletteScene scene(palette);
+    const std::vector<bool> nature{true, true, false, false};
+    const std::vector<bool> ground{true, false, false, false};
+    const std::vector<bool> forest{false, true, false, false};
+    for (const render::Season season : {render::Season::Spring, render::Season::Autumn, render::Season::Winter}) {
+        const render::SeasonSource direct(scene, season, nature, ground, forest);
+        const render::SeasonSource cached(scene, season, nature, ground, forest, 0, {}, {}, {}, {}, palette);
+        cached.prepare();
+        for (std::uint32_t i = 0; i < scene.count(); ++i) {
+            std::vector<std::uint8_t> a;
+            std::vector<std::uint8_t> b;
+            REQUIRE(direct.pixels(i, a));
+            REQUIRE(cached.pixels(i, b));
+            CHECK(a == b);
+        }
+    }
+    const render::SouthWinterSource sw_direct(scene, nature);
+    const render::SouthWinterSource sw_cached(scene, nature, palette);
+    for (std::uint32_t i = 0; i < scene.count(); ++i) {
+        std::vector<std::uint8_t> a;
+        std::vector<std::uint8_t> b;
+        REQUIRE(sw_direct.pixels(i, a));
+        REQUIRE(sw_cached.pixels(i, b));
+        CHECK(a == b);
+    }
+    const render::SeasonSource winter(scene, render::Season::Winter, nature, ground, forest, 0, {}, {}, {},
+                                      {{.sprites = {{2, 0, 0}, {3, 1, 0}}}}, palette);
+    const std::atomic<bool> cancel{true};
+    winter.prepare(&cancel);
+    std::vector<std::uint8_t> px;
+    CHECK(winter.pixels(2, px));  // on-demand fallback still works if prepare() was cancelled
+    // Several sources read the same prepared picture: it is there for each of them.
+    const render::SeasonSource shared(scene, render::Season::Winter, nature, ground, forest, 0, {}, {}, {},
+                                      {{.sprites = {{2, 0, 0}, {3, 1, 0}}}}, palette);
+    shared.prepare();
+    for (int reader = 0; reader < 2; ++reader) {
+        std::vector<std::uint8_t> again;
+        CHECK(shared.pixels(2, again));
+        CHECK(again == px);
     }
 }

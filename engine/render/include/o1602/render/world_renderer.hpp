@@ -30,6 +30,7 @@
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
 #include "o1602/render/unit_tint.hpp"
+#include "o1602/render/wide_roads.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/world.hpp"
 
@@ -124,7 +125,8 @@ struct BuildingFigure {
                                                                    const assets::BuildingTable& buildings,
                                                                    const assets::FigureTable& figures);
 /// Whether a building's windows are lit at night: houses, markets, Kontors, towers, public
-/// buildings, the castle and the stone workshops of iron, tools and arms, but not their ruins.
+/// buildings (not the theatre, it has no real windows), the castle and the stone workshops of iron, tools and arms, but
+/// not their ruins.
 [[nodiscard]] bool lit_at_night(const assets::BuildingType& b) noexcept;
 /// The same for one island, appended to `out` (to bring a list up to date after building there).
 void collect_island_building_figures(const sim::World& world, const assets::BuildingTable& buildings,
@@ -463,6 +465,8 @@ struct WorldLayers {
     SouthTerrain south;
     /// The river mouths' pictures for a dock behind them (WorldGraphics::docked_mouths).
     const DockedMouthTable* docked_mouths = nullptr;
+    /// The roads' pictures where they lie side by side (WorldGraphics::wide_roads).
+    const WideRoadTable* wide_roads = nullptr;
     /// The flowers on the northern islands' meadows (WorldGraphics::flowers) and how far their season
     /// has replaced the last one (season_progress).
     const FlowerTable* flowers = nullptr;
@@ -518,6 +522,7 @@ struct DrawListScratch {
     std::vector<DrawCommand> coverage;
     std::vector<DrawCommand> flowers;
     std::vector<std::int8_t> flower_ground;  ///< per tile of the veil's grid: forest or river, -1 not looked at yet
+    std::vector<std::int32_t> high;          ///< the tiles of a row its second pass has something to draw for
     std::vector<std::int16_t> veil;          ///< the veil's brightness of the tiles drawn, -1 not worked out yet
 };
 

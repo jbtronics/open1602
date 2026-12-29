@@ -514,7 +514,7 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
 
 std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, const std::vector<WoodReach>& woods,
                                    std::int32_t& fell, std::int32_t& felled) {
-    // What the key "Plant all farm fields" at the pasture does (pasture_clearing): every tree of
+    // What the key "Plant all farm fields" at the pasture does (pasture_clearing) to trees: every one of
     // its catchment, young ones too, nearest first, demolished as a click of the player's would,
     // so the ground comes back as after any felling. Trees in reach of the city's own woodcutters
     // stay, as fill_fields leaves them, but for the `fell` the pasture lacks.
@@ -522,8 +522,9 @@ std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, 
     const std::vector<TilePos> trees = pasture_clearing(m_world, m_buildings, p.player, p.island, TilePos{x, y});
     std::int32_t cleared = 0;
     for (const TilePos& at : trees) {
-        if (tile(p.island, at.x, at.y).city != p.city) {
-            continue;
+        const Tile tl = tile(p.island, at.x, at.y);
+        if (tl.city != p.city || tl.kind == kind::kRuin) {
+            continue;  // fill_fields lays grass over the ruins
         }
         if (in_wood_reach(woods, at.x, at.y)) {
             if (fell <= 0) {
@@ -952,6 +953,9 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
         }
         const MapCell& cell = map.top(cand.x, cand.y);
         const assets::BuildingType* type = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+        if (kept_by_disaster(m_world, m_buildings, p.player, p.island, TilePos{cand.x, cand.y})) {
+            continue;
+        }
         // In the house's place exactly: of the house's size.
         if (type == nullptr || type->size_x != b->size_x || type->size_y != b->size_y) {
             continue;
@@ -1136,7 +1140,7 @@ bool in_circle(const Catchment& a, std::int32_t x, std::int32_t y) {
     dx = dx > 0 ? dx - a.parity_x : -dx;
     dy = dy > 0 ? dy - a.parity_y : -dy;
     return dy <= a.radius && dx <= a.radius &&
-           (a.radius <= 1 || dx <= circle_table(a.radius)[static_cast<std::size_t>(dy)]);
+           (a.radius <= 1 || dx <= circle_table(static_cast<std::uint8_t>(a.radius))[static_cast<std::size_t>(dy)]);
 }
 
 bool Engine::masons_reach(std::span<const Catchment> circles, const assets::BuildingType& quarry, std::int32_t x0,
@@ -1344,10 +1348,7 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
     if (!rivals()) {
         return;
     }
-    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines and fishers
-        if (!pr.used || pr.island != c.island) {
-            continue;
-        }
+    for (const Production& pr : productions_on(c.island)) {  // ai-view: eigen: the own city's mines and fishers
         const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
         if (!at || at->city != c.index || at->type == nullptr ||
             (at->type->prod_kind != prod::kMine && at->type->prod_kind != prod::kFisher)) {
@@ -1417,14 +1418,18 @@ void Engine::task_shipyard(AiPlayer& p) {
             return;
         }
         const auto old = building_at(m_world, m_buildings, p.island, TilePos{p.yard_x, p.yard_y});
-        if (old && old->city == p.city && old->type != nullptr && old->type->id == id::kShipyardSmall) {
+        if (old && old->city == p.city && old->type != nullptr && old->type->id == id::kShipyardSmall &&
+            !kept_by_disaster(m_world, m_buildings, p.player, p.island, old->origin)) {
             log(p, "city %u/%u: big yard at %d,%d replaces the small one at %d,%d", r->island, r->city, s.best_x0,
                 s.best_y0, int{p.yard_x}, int{p.yard_y});
             demolish_tile(p, p.yard_x, p.yard_y);
             replaced = true;
         }
     };
-    if (m_sim.rules().refund_share() != 0) {
+    // The small one stays while the big one cannot stand there (the site was found some steps ago).
+    if (m_sim.rules().refund_share() != 0 &&
+        can_place(p, *b, s.best_x0, s.best_y0, static_cast<std::int32_t>(b->size_x),
+                  static_cast<std::int32_t>(b->size_y))) {
         replace_small();
     }
     if (s.best <= 0 || build(p, {BuildItem{b->id, s.best_x0, s.best_y0, 0, 0}}, false) == 0) {
@@ -1468,6 +1473,9 @@ void Engine::task_shipyard_upgrade(AiPlayer& p) {
     }
     const std::int32_t x = p.yard_x;
     const std::int32_t y = p.yard_y;
+    if (kept_by_disaster(m_world, m_buildings, p.player, p.island, TilePos{x, y})) {
+        return;  // asked for again later
+    }
     demolish_tile(p, x, y);
     p.yard_valid = false;
     for (const auto& o : std::array<std::array<std::int32_t, 2>, 4>{{{0, 0}, {-1, 0}, {0, -1}, {-1, -1}}}) {

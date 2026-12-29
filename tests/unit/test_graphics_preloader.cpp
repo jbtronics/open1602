@@ -187,6 +187,19 @@ TEST_CASE("graphics preloader: a level wanted now goes first, the wait keeps cal
     CHECK(medium->ms == 101);
 }
 
+TEST_CASE("graphics preloader: the next level is made after one was waited for") {
+    render::GraphicsPreloader preloader(
+        [](Zoom zoom, const std::atomic<bool>& /*cancel*/) -> annokit::core::Result<render::PreparedGraphics> {
+            return stand_in(zoom);
+        },
+        true);
+    preloader.request(std::vector<Zoom>{Zoom::Large, Zoom::Medium});
+    REQUIRE(preloader.take(Zoom::Large).ok());
+    const auto rest = collect(preloader, 1);
+    REQUIRE(rest.size() == 1);
+    CHECK(rest[0].first == Zoom::Medium);
+}
+
 TEST_CASE("graphics preloader: failures and lack of memory come back as errors") {
     const auto prepare = [](Zoom zoom,
                             const std::atomic<bool>& /*cancel*/) -> annokit::core::Result<render::PreparedGraphics> {
@@ -379,5 +392,62 @@ TEST_CASE("graphics preloader: the packages' images join the terrain at their sp
     CHECK(atlas.rect(assets::kFirstPackageSprite).width == 4);
     CHECK(atlas.rect(assets::kFirstPackageSprite + 1).empty());
     CHECK(large->hit_mask.visible(assets::kFirstPackageSprite, 0, 0));
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("graphics preloader: reuse_static rebuilds only seasonal pages and matches full build") {
+    const auto root = test::temp_path("o1602-preload-reuse");
+    std::filesystem::remove_all(root);
+    const auto bsh = bsh_file();
+    for (const char* name : {"gfx/stadtfld.bsh", "gfx/ship.bsh"}) {
+        std::filesystem::create_directories((root / name).parent_path());
+        REQUIRE(annokit::core::write_file(root / name, bsh).ok());
+    }
+    for (const char* name : {"haeuser.cod", "figuren.cod", "toolgfx/stadtfld.col"}) {
+        std::filesystem::create_directories((root / name).parent_path());
+        REQUIRE(annokit::core::write_file(root / name, std::vector<std::uint8_t>{0}).ok());
+    }
+    auto game = assets::GameDirectory::open(root);
+    REQUIRE(game.ok());
+    const assets::Palette palette;
+    const std::vector<assets::FigureSheet> sheets{assets::FigureSheet::Ship};
+
+    render::GraphicsOptions summer_opts{.page_size = 64, .season = render::Season::Summer};
+    auto summer = render::prepare_world_graphics(*game, palette, Zoom::Large, sheets, summer_opts);
+    REQUIRE(summer.ok());
+    CHECK(!summer->reused_static);
+    REQUIRE(summer->graphics.static_base != nullptr);
+    const std::size_t static_pages = summer->graphics.atlas.static_page_count();
+    CHECK(static_pages >= 1);
+    CHECK(summer->graphics.atlas.pages().size() > static_pages);
+
+    render::GraphicsOptions winter_opts{
+        .page_size = 64, .season = render::Season::Winter, .fade_season = true, .nature_sprites = {{0, 1}}};
+    auto full_winter = render::prepare_world_graphics(*game, palette, Zoom::Large, sheets, winter_opts);
+    REQUIRE(full_winter.ok());
+
+    winter_opts.reuse_static = summer->graphics.static_base;
+    auto reuse_winter = render::prepare_world_graphics(*game, palette, Zoom::Large, sheets, winter_opts);
+    REQUIRE(reuse_winter.ok());
+    CHECK(reuse_winter->reused_static);
+    CHECK(reuse_winter->graphics.sheet_base(assets::FigureSheet::Ship) ==
+          full_winter->graphics.sheet_base(assets::FigureSheet::Ship));
+    CHECK(reuse_winter->graphics.atlas.static_page_count() == static_pages);
+    CHECK(reuse_winter->graphics.atlas.pages().size() == full_winter->graphics.atlas.pages().size());
+    for (std::size_t p = 0; p < static_pages; ++p) {
+        CHECK(reuse_winter->graphics.atlas.pages()[p].pixels.empty());
+    }
+    for (std::size_t p = static_pages; p < reuse_winter->graphics.atlas.pages().size(); ++p) {
+        CHECK(reuse_winter->graphics.atlas.pages()[p].pixels == full_winter->graphics.atlas.pages()[p].pixels);
+    }
+    for (std::uint32_t s = 0; s < full_winter->graphics.atlas.sprite_count(); ++s) {
+        const auto& r = full_winter->graphics.atlas.rect(s);
+        for (std::uint32_t y = 0; y < r.height; ++y) {
+            for (std::uint32_t x = 0; x < r.width; ++x) {
+                CHECK(reuse_winter->hit_mask.visible(s, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)) ==
+                      full_winter->hit_mask.visible(s, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)));
+            }
+        }
+    }
     std::filesystem::remove_all(root);
 }

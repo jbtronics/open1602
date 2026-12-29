@@ -195,6 +195,9 @@ constexpr std::uint16_t kSlotsWithPublic = 2;
 constexpr std::uint16_t kSlotsWithWideServices = 3;
 /// SCRP version 2: each script's table `campaign` after its table `state`.
 constexpr std::uint16_t kScriptsWithCampaign = 2;
+/// SCRP version 3: after it how often the script failed and whether it was stopped; written only
+/// when one failed.
+constexpr std::uint16_t kScriptsWithErrors = 3;
 
 /// Upper limit of a package scenario's id: a package's id, ':' and a name of as many bytes.
 constexpr std::size_t kMaxScenarioIdLength = 2 * assets::kMaxPackageIdLength + 1;
@@ -310,7 +313,7 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kFirstIsland;
     }
     if (id == kFleet) {
-        return kPackageShips;
+        return kUnitPairs;
     }
     if (id == kMap) {
         return kCompactMap;
@@ -337,7 +340,7 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kSectionedSimulation;
     }
     if (id == kScripts) {
-        return kScriptsWithCampaign;
+        return kScriptsWithErrors;
     }
     if (id == kClimates) {
         return kClimatesWithShares;
@@ -438,6 +441,20 @@ annokit::core::Status for_each_section(std::span<const std::uint8_t> data, std::
         }
     }
     return annokit::core::Ok{};
+}
+
+std::vector<assets::ContentPackage> read_packages(Reader& in) {
+    std::vector<assets::ContentPackage> packages;
+    in.list(packages, 16, [&](assets::ContentPackage& p) {
+        in.string(p.id);
+        in.string(p.version);
+        in.u64(p.hash);
+        if (p.id.empty() || p.id.size() > assets::kMaxPackageIdLength ||
+            p.version.size() > assets::kMaxPackageVersionLength) {
+            in.fail();
+        }
+    });
+    return packages;
 }
 
 /// SCNI: stars, flags (bit 0 the original's limits, bit 1 the banner chosen, bit 2 the start places
@@ -975,9 +992,12 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
     if (std::ranges::any_of(world.cities(), [](const City& c) { return c.ships_gave_up != 0; })) {
         section(out, kGiveUps, [&](Writer& o) { write_give_up_counts(o, world); }, Need::Optional);
     }
-    if (std::ranges::any_of(world.cities(), [](const City& c) {
-            return c.ledger.minutes_closed() != 0 || !c.ledger.wares().empty() || c.history.minutes_closed() != 0;
-        })) {
+    if (block_hashes != nullptr) {
+        section(out, kLedgers, [&](Writer& o) { write_ledgers_fingerprint(o, world); }, Need::Optional);
+    } else if (std::ranges::any_of(world.cities(), [](const City& c) {
+                   return c.ledger.minutes_closed() != 0 || !c.ledger.wares().empty() ||
+                          c.history.minutes_closed() != 0;
+               })) {
         const std::uint16_t ledgers_at = ledgers_version(world);
         section(out, kLedgers, [&](Writer& o) { write_ledgers(o, world, ledgers_at); }, Need::Optional, ledgers_at);
     }
@@ -1030,6 +1050,8 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
         // Version 1 while no script keeps a campaign table, so that older versions read it.
         const bool campaign =
             std::any_of(scripts->begin(), scripts->end(), [](const ScriptState& s) { return !s.campaign.empty(); });
+        const bool errors = std::any_of(scripts->begin(), scripts->end(),
+                                        [](const ScriptState& s) { return s.errors != 0 || s.stopped; });
         section(
             out, kScripts,
             [&](Writer& o) {
@@ -1038,12 +1060,19 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
                     o.u64(s.random.state());
                     o.u64(s.random.increment());
                     o.u8s(s.data);
-                    if (campaign) {
+                    if (campaign || errors) {
                         o.u8s(s.campaign);
+                    }
+                    if (errors) {
+                        o.u32(s.errors);
+                        o.u8(s.stopped ? 1 : 0);
                     }
                 });
             },
-            Need::Optional, campaign ? kScriptsWithCampaign : std::uint16_t{1});
+            Need::Optional,
+            errors     ? kScriptsWithErrors
+            : campaign ? kScriptsWithCampaign
+                       : std::uint16_t{1});
     }
     if (!world.package_scenario().empty()) {
         section(out, kScenario, [&](Writer& o) { o.string(world.package_scenario()); }, Need::Optional);
@@ -1263,6 +1292,21 @@ std::optional<SaveMeta> read_meta(std::span<const std::uint8_t> sections) {
         meta.scenario = std::move(summary);
     }
     return meta;
+}
+
+std::optional<std::vector<assets::ContentPackage>> packages_of(std::span<const std::uint8_t> sections) {
+    std::optional<std::vector<assets::ContentPackage>> packages;
+    const auto status = for_each_section(sections, nullptr, [&](std::uint32_t id, std::uint16_t, Body body) {
+        if (id != kPackages) {
+            return true;
+        }
+        annokit::core::ByteReader sr(body);
+        StateIn state(sr);
+        Reader in(state);
+        packages = read_packages(in);
+        return state.ok();
+    });
+    return status ? std::move(packages) : std::nullopt;
 }
 
 annokit::core::Result<World> world_from_sections(std::span<const std::uint8_t> sections,
@@ -1742,6 +1786,12 @@ annokit::core::Status apply_sections(World& world, const assets::BuildingTable& 
                     if (version >= kScriptsWithCampaign) {
                         in.u8s(s.campaign);
                     }
+                    if (version >= kScriptsWithErrors) {
+                        std::uint8_t stopped = 0;
+                        in.u32(s.errors);
+                        in.u8(stopped);
+                        s.stopped = stopped != 0;
+                    }
                     s.random = Random::from_state(random, increment);
                     // A package's id, or a package scenario's ("<package>:<name>").
                     if (s.package.empty() || s.package.size() > kMaxScenarioIdLength) {
@@ -1865,17 +1915,7 @@ annokit::core::Status apply_sections(World& world, const assets::BuildingTable& 
                 break;
             }
             case kPackages: {
-                std::vector<assets::ContentPackage> packages;
-                in.list(packages, 16, [&](assets::ContentPackage& p) {
-                    in.string(p.id);
-                    in.string(p.version);
-                    in.u64(p.hash);
-                    if (p.id.empty() || p.id.size() > assets::kMaxPackageIdLength ||
-                        p.version.size() > assets::kMaxPackageVersionLength) {
-                        in.fail();
-                    }
-                });
-                d.packages = std::move(packages);
+                d.packages = read_packages(in);
                 break;
             }
             case kPlayerState:

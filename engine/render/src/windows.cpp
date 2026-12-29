@@ -3,15 +3,20 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
 #include "o1602/assets/building_looks.hpp"
+#include "o1602/render/day_light.hpp"
 #include "o1602/render/seasons.hpp"
 #include "o1602/render/world_renderer.hpp"
+#include "o1602/sim/parallel.hpp"
 
 namespace o1602::render {
 
@@ -314,6 +319,10 @@ std::vector<std::uint16_t> shrink_windows(const std::vector<std::uint16_t>& ids,
     return out;
 }
 
+/// The light of a lit pane on the map.
+constexpr std::array<std::uint8_t, 3> kPaneLight{255, 206, 122};
+/// Glass with less blue than this is dark: it adds next to nothing to the light.
+constexpr std::uint8_t kBlueGlass = 40;
 /// Pixels of the soft glow on the wall around a lit pane, in the largest pictures.
 constexpr std::uint32_t kHalo = 6;
 /// Opacity of the glow right beside a pane; it fades with the square of the distance.
@@ -418,19 +427,20 @@ std::uint16_t add_work_glow(std::vector<std::uint16_t>& ids, std::uint16_t& pane
 
 WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& lit, const Ranges& dark_glass,
                                      const WindowRules& rules, const SpriteSource* large, std::uint32_t scale,
-                                     const RestFrames& painted, std::span<const LitBuilding> buildings) {
+                                     const RestFrames& painted, std::span<const LitBuilding> buildings,
+                                     const std::atomic<bool>* cancel) {
     if (large == nullptr || scale < 2 || scale > 4) {  // the zoom levels are 2 and 4 times smaller
         large = &terrain;
         scale = 1;
     }
     m_halo = (kHalo + scale - 1) / scale;
+    const auto cancelled = [cancel] { return cancel != nullptr && cancel->load(std::memory_order_relaxed); };
     const WindowRules dark_rules = dark_glass_rules(rules);
     const auto in = [](const Ranges& ranges, std::uint32_t sprite) {
         return std::any_of(ranges.begin(), ranges.end(), [&](const auto& r) {
             return sprite >= r.first && std::uint64_t{sprite} < std::uint64_t{r.first} + r.second;
         });
     };
-    std::vector<std::uint8_t> rgba;
     std::vector<std::uint8_t> large_rgba;
     // A workshop's animation runs through its resting picture and its working ones: all of them light
     // the same panes, those of the resting picture that any working one paints lit, else some of all.
@@ -445,6 +455,9 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
     };
     std::unordered_map<std::uint32_t, Resting> resting;
     for (const auto& [work, rest] : painted) {
+        if (cancelled()) {
+            return;
+        }
         if (work >= large->count() || rest >= large->count()) {
             continue;
         }
@@ -470,10 +483,32 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             keep_panes(r.ids, r.panes, r.lit);
         }
     }
-    std::unordered_map<std::uint32_t, std::uint32_t> windows;  // by sprite
+    std::vector<std::uint32_t> lit_list;
     for (const auto& [first, n] : lit) {
         for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < terrain.count(); ++i) {
-            const auto sprite = static_cast<std::uint32_t>(i);
+            lit_list.push_back(static_cast<std::uint32_t>(i));
+        }
+    }
+    if (lit_list.empty() || cancelled()) {
+        return;
+    }
+    struct Found {
+        std::optional<Box> box;
+        std::uint32_t windows = 0;
+        bool has_windows = false;
+    };
+    std::vector<Found> found(lit_list.size());
+    const std::size_t workers =
+        std::min<std::size_t>(std::clamp(std::thread::hardware_concurrency(), 1U, 16U), lit_list.size());
+    std::atomic<std::size_t> next{0};
+    const auto process = [&] {
+        std::vector<std::uint8_t> rgba;
+        std::vector<std::uint8_t> lrgba;
+        for (std::size_t idx = next++; idx < lit_list.size(); idx = next++) {
+            if (cancelled()) {
+                return;
+            }
+            const std::uint32_t sprite = lit_list[idx];
             std::uint32_t w = 0;
             std::uint32_t h = 0;
             terrain.size(sprite, w, h);
@@ -487,12 +522,12 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
                     continue;
                 }
                 large->size(sprite, lw, lh);
-                if (lw == 0 || lh == 0 || !large->pixels(sprite, large_rgba)) {
+                if (lw == 0 || lh == 0 || !large->pixels(sprite, lrgba)) {
                     continue;
                 }
             }
             std::uint16_t panes = 0;
-            const std::span<const std::uint8_t> found_in = scale > 1 ? large_rgba : rgba;
+            const std::span<const std::uint8_t> found_in = scale > 1 ? lrgba : rgba;
             const auto work = painted.find(sprite);
             const std::uint32_t picture = work != painted.end() ? work->second : sprite;
             const auto rest = resting.find(picture);
@@ -512,7 +547,8 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
             if (panes == 0) {
                 continue;
             }
-            windows[sprite] = panes - (glow != 0 ? 1U : 0U);
+            found[idx].has_windows = true;
+            found[idx].windows = panes - (glow != 0 ? 1U : 0U);
             if (scale > 1) {
                 ids = shrink_windows(ids, lw, lh, rgba, w, h, scale);
             }
@@ -552,7 +588,47 @@ WindowLightSource::WindowLightSource(const SpriteSource& terrain, const Ranges& 
                         id != 0 ? static_cast<std::uint16_t>(std::min(id + 1, 0xFFFF)) : (rgba[p * 4 + 3] != 0 ? 1 : 0);
                 }
             }
-            m_boxes.push_back(std::move(box));
+            // Only in blue glass: dark glass adds next to nothing, and painted lit panes are to shine.
+            const assets::Rgba night = day_light(kDayLengthMs * 78 / 100);
+            for (std::size_t c = 0; c < box.cells.size(); ++c) {
+                const std::size_t p = (box.y + c / box.width) * std::size_t{w} + box.x + c % box.width;
+                const std::uint8_t* glass = &rgba[p * 4];
+                if (box.cells[c] < 2 || box.cells[c] == box.glow || box.painted || glass[2] <= glass[0] ||
+                    glass[2] < kBlueGlass) {
+                    continue;
+                }
+                if (box.light.empty()) {
+                    box.light.resize(box.cells.size() * 3);
+                    for (std::size_t k = 0; k < box.light.size(); ++k) {
+                        box.light[k] = kPaneLight[k % 3];
+                    }
+                }
+                const std::array<std::uint32_t, 3> shown{glass[0] * std::uint32_t{night.r} / 255,
+                                                         glass[1] * std::uint32_t{night.g} / 255,
+                                                         glass[2] * std::uint32_t{night.b} / 255};
+                for (std::size_t k = 0; k < 3; ++k) {
+                    box.light[c * 3 + k] =
+                        static_cast<std::uint8_t>(kPaneLight[k] - std::min<std::uint32_t>(kPaneLight[k], shown[k]));
+                }
+            }
+            found[idx].box = std::move(box);
+        }
+    };
+    if (workers > 1 && lit_list.size() >= 8) {
+        sim::run_parallel(workers, process);
+    } else {
+        process();
+    }
+    if (cancelled()) {
+        return;
+    }
+    std::unordered_map<std::uint32_t, std::uint32_t> windows;  // by sprite
+    for (std::size_t idx = 0; idx < lit_list.size(); ++idx) {
+        if (found[idx].has_windows) {
+            windows[lit_list[idx]] = found[idx].windows;
+        }
+        if (found[idx].box) {
+            m_boxes.push_back(std::move(*found[idx].box));
         }
     }
     std::unordered_set<std::uint32_t> few;
@@ -597,39 +673,70 @@ bool WindowLightSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
         return static_cast<float>(h >> 8U) / static_cast<float>(1U << 24U) <
                (box.few ? kFewLitShare : kLitShare)[variant];
     };
-    rgba.assign(std::size_t{box.width} * box.height * 4, 0);
+    const std::size_t total = std::size_t{box.width} * box.height;
+    rgba.assign(total * 4, 0);
+    std::vector<std::uint8_t> is_lit(total, 0);
+    std::vector<std::uint8_t> row_lit(box.height, 0);
+    bool any_lit = false;
     for (std::uint32_t y = 0; y < box.height; ++y) {
+        const std::size_t row = std::size_t{y} * box.width;
         for (std::uint32_t x = 0; x < box.width; ++x) {
-            const std::uint16_t cell = box.cells[std::size_t{y} * box.width + x];
-            std::uint8_t* out = &rgba[(std::size_t{y} * box.width + x) * 4];
-            if (lit(cell)) {
-                out[0] = 255;
-                out[1] = 206;
-                out[2] = 122;
+            const std::uint16_t cell = box.cells[row + x];
+            if (cell >= 2 && lit(cell)) {
+                is_lit[row + x] = 1;
+                row_lit[y] = 1;
+                any_lit = true;
+                std::uint8_t* out = &rgba[(row + x) * 4];
+                const std::uint8_t* light = box.light.empty() ? kPaneLight.data() : &box.light[(row + x) * 3];
+                std::copy_n(light, 3, out);
                 out[3] = 255;
-                continue;
             }
-            if (cell != 1) {
-                continue;  // transparent, or a dark pane
+        }
+    }
+    if (!any_lit) {
+        return true;
+    }
+    const std::uint32_t r = m_halo;
+    const std::uint32_t max_dist_sq = (r + 1) * (r + 1);
+    const float inv_r1 = 1.0F / static_cast<float>(r + 1);
+    for (std::uint32_t y = 0; y < box.height; ++y) {
+        const std::size_t row = std::size_t{y} * box.width;
+        const std::uint32_t ny0 = y > r ? y - r : 0;
+        const std::uint32_t ny1 = std::min(y + r, box.height - 1);
+        for (std::uint32_t x = 0; x < box.width; ++x) {
+            if (box.cells[row + x] != 1) {
+                continue;  // transparent, lit pane (already written), or dark pane
             }
             // The wall around a lit pane: a soft glow, fading away from it.
-            const std::uint32_t r = m_halo;
-            std::uint32_t nearest = (r + 1) * (r + 1);  // squared distance
-            for (std::uint32_t ny = y > r ? y - r : 0; ny <= std::min(y + r, box.height - 1); ++ny) {
-                for (std::uint32_t nx = x > r ? x - r : 0; nx <= std::min(x + r, box.width - 1); ++nx) {
-                    if (lit(box.cells[std::size_t{ny} * box.width + nx])) {
+            std::uint32_t nearest = max_dist_sq;  // squared distance
+            const std::uint32_t nx0 = x > r ? x - r : 0;
+            const std::uint32_t nx1 = std::min(x + r, box.width - 1);
+            for (std::uint32_t ny = ny0; ny <= ny1; ++ny) {
+                if (row_lit[ny] == 0) {
+                    continue;
+                }
+                const std::uint32_t dy = ny > y ? ny - y : y - ny;
+                const std::uint32_t dy2 = dy * dy;
+                if (dy2 >= nearest) {
+                    continue;
+                }
+                const std::size_t nrow = std::size_t{ny} * box.width;
+                for (std::uint32_t nx = nx0; nx <= nx1; ++nx) {
+                    if (is_lit[nrow + nx] != 0) {
                         const std::uint32_t dx = nx > x ? nx - x : x - nx;
-                        const std::uint32_t dy = ny > y ? ny - y : y - ny;
-                        nearest = std::min(nearest, dx * dx + dy * dy);
+                        nearest = std::min(nearest, dx * dx + dy2);
                     }
                 }
             }
-            const float fade = 1.0F - std::sqrt(static_cast<float>(nearest)) / static_cast<float>(r + 1);
-            if (fade > 0.0F) {
-                out[0] = 255;
-                out[1] = 170;
-                out[2] = 80;
-                out[3] = static_cast<std::uint8_t>(std::lround(kHaloAlpha * fade * fade));
+            if (nearest < max_dist_sq) {
+                const float fade = 1.0F - std::sqrt(static_cast<float>(nearest)) * inv_r1;
+                if (fade > 0.0F) {
+                    std::uint8_t* out = &rgba[(row + x) * 4];
+                    out[0] = 255;
+                    out[1] = 170;
+                    out[2] = 80;
+                    out[3] = static_cast<std::uint8_t>(std::lround(kHaloAlpha * fade * fade));
+                }
             }
         }
     }
@@ -752,7 +859,7 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
     }
     // The canvas is black: a sprite's black shape matters only over a light drawn before it. A
     // coarse grid over the lights marks where they are.
-    constexpr std::int32_t kCell = 16;
+    constexpr std::int32_t kCell = 8;
     std::int32_t left = INT32_MAX;
     std::int32_t top = INT32_MAX;
     std::int32_t right = INT32_MIN;
@@ -766,25 +873,30 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
     }
     const std::int32_t columns = (right - left) / kCell + 1;
     const std::int32_t rows = (bottom - top) / kCell + 1;
-    std::vector<std::uint8_t> lit_cells(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows), 0);
-    // Calls `f` on every cell of the box (x0, y0) .. (x1, y1) inside the grid until it returns true.
-    const auto any_cell = [&](std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, auto&& f) {
-        if (x1 < left || y1 < top || x0 > right || y0 > bottom) {
-            return false;
+    // The lights and the shapes over them lie on different pages of the atlas. In the order of the map
+    // almost every one would be a draw call of its own; in layers, a light after the shapes it lies
+    // over and a shape after the lights it covers, each layer is drawn at once.
+    struct Cell {
+        std::uint16_t light = 0;  ///< the layer of the last light here (odd), 0: none
+        std::uint16_t shape = 0;  ///< the layer of the last shape here (even)
+    };
+    std::vector<Cell> lit_cells(static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows));
+    std::vector<std::pair<std::uint16_t, DrawCommand>> layered;
+    // Calls `f` on every cell of the box from (x0, y0) up to, not including, (x1, y1).
+    const auto each_cell = [&](std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1, auto&& f) {
+        if (x1 <= left || y1 <= top || x0 > right || y0 > bottom) {
+            return;
         }
         const std::int32_t cx0 = (std::max(x0, left) - left) / kCell;
         const std::int32_t cy0 = (std::max(y0, top) - top) / kCell;
-        const std::int32_t cx1 = (std::min(x1, right) - left) / kCell;
-        const std::int32_t cy1 = (std::min(y1, bottom) - top) / kCell;
+        const std::int32_t cx1 = (std::min(x1 - 1, right) - left) / kCell;
+        const std::int32_t cy1 = (std::min(y1 - 1, bottom) - top) / kCell;
         for (std::int32_t cy = cy0; cy <= cy1; ++cy) {
             for (std::int32_t cx = cx0; cx <= cx1; ++cx) {
-                if (f(lit_cells[static_cast<std::size_t>(cy) * static_cast<std::size_t>(columns) +
-                                static_cast<std::size_t>(cx)])) {
-                    return true;
-                }
+                f(lit_cells[static_cast<std::size_t>(cy) * static_cast<std::size_t>(columns) +
+                            static_cast<std::size_t>(cx)]);
             }
         }
-        return false;
     };
     std::size_t next = 0;
     for (std::size_t i = lights.front().first; i < map.size(); ++i) {
@@ -792,30 +904,50 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
         // The last season's picture lies over the new one, which hides the same already.
         if (!c.overlay() && !c.faded() && c.mode != DrawCommand::Mode::Shadow) {
             const AtlasRect& r = atlas.rect(c.sprite);
-            if (!r.empty() &&
-                any_cell(c.x, c.y - r.height, c.x + r.width, c.y, [](std::uint8_t cell) { return cell != 0; })) {
+            std::uint16_t light_below = 0;
+            if (!r.empty()) {
+                each_cell(c.x, c.y - r.height, c.x + r.width, c.y,
+                          [&](const Cell& cell) { light_below = std::max(light_below, cell.light); });
+            }
+            if (light_below != 0) {
                 DrawCommand shape = c;
                 shape.mode = DrawCommand::Mode::Shadow;
                 const bool see_through =
                     c.mode == DrawCommand::Mode::Translucent || c.mode == DrawCommand::Mode::Tinted;
                 shape.tint = assets::Rgba{0, 0, 0, see_through ? c.tint.a : std::uint8_t{255}};
-                out.push_back(shape);
+                const auto layer = static_cast<std::uint16_t>(light_below + 1);
+                layered.emplace_back(layer, shape);
+                each_cell(c.x, c.y - r.height, c.x + r.width, c.y,
+                          [&](Cell& cell) { cell.shape = std::max(cell.shape, layer); });
             }
         }
         for (; next < lights.size() && lights[next].first == i; ++next) {
             const DrawCommand& l = lights[next].second;
             const AtlasRect& r = atlas.rect(l.sprite);
-            any_cell(l.x, l.y - r.height, l.x + r.width, l.y, [](std::uint8_t& cell) {
-                cell = 1;
-                return false;
+            std::uint16_t layer = 1;
+            each_cell(l.x, l.y - r.height, l.x + r.width, l.y, [&](const Cell& cell) {
+                layer = std::max({layer, cell.light, static_cast<std::uint16_t>(cell.shape + 1)});
             });
-            out.push_back(l);
+            each_cell(l.x, l.y - r.height, l.x + r.width, l.y, [&](Cell& cell) { cell.light = layer; });
+            layered.emplace_back(layer, l);
         }
+    }
+    // Black over black is black in any order: the shapes of a layer by page. The lights keep theirs.
+    std::stable_sort(layered.begin(), layered.end(), [&](const auto& a, const auto& b) {
+        if (a.first != b.first || a.first % 2 != 0) {
+            return a.first < b.first;
+        }
+        return atlas.rect(a.second.sprite).page < atlas.rect(b.second.sprite).page;
+    });
+    out.reserve(layered.size());
+    for (const auto& [layer, c] : layered) {
+        out.push_back(c);
     }
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites(const assets::BuildingTable& buildings) {
-    return building_sprite_ranges(buildings, [](const assets::BuildingType& b) { return lit_at_night(b); });
+    // Shared: an unused entry of the game data has the doctor's pictures too.
+    return building_sprite_ranges(buildings, [](const assets::BuildingType& b) { return lit_at_night(b); }, true);
 }
 
 std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites(const assets::BuildingTable& buildings) {

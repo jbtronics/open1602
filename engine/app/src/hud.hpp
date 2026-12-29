@@ -31,6 +31,7 @@
 #include "keys_menu.hpp"
 #include "main_menu.hpp"
 #include "message_table.hpp"
+#include "minimap_picture.hpp"
 #include "minimap_sweep.hpp"
 #include "multiplayer_menu.hpp"
 #include "name_edit.hpp"
@@ -74,6 +75,7 @@ public:
             Move,          ///< build mode, the move tool (Open1602)
             Blueprint,     ///< blueprint mode on or off (Open1602)
             Templates,     ///< build mode, the copy tool, and the templates' list (Open1602)
+            Template,      ///< build mode, the template at `index` in hand (Open1602)
             Pipette,       ///< build mode, the pipette (Open1602)
             TurnBuilding,  ///< the building to place by `step` quarters
             ToolOff,       ///< another mode: no building tool
@@ -90,6 +92,7 @@ public:
         std::uint32_t building = 0;
         int step = 0;
         std::uint32_t ship = 0;
+        std::size_t index = 0;
     };
     /// The modes of the panel (CTRL.GAD).
     static constexpr std::int32_t kModeBuild = side_mode::kBuild;
@@ -200,6 +203,7 @@ public:
     /// How players are shown: coats of arms and message icons in their colours. Kept, not copied.
     void set_banners(const render::BannerTable* banners) noexcept {
         m_banners = banners;
+        m_minimap_sweep = {};
         m_end.set_banners(banners);
     }
     /// The wrecks of sunk ships, whose windows can still be read. Kept, not copied.
@@ -298,7 +302,8 @@ public:
     [[nodiscard]] bool templates_open() const noexcept {
         return !m_menu_active && m_templates && m_templates->is_open();
     }
-    void set_templates_model(TemplatesModel model) { m_templates_model = std::move(model); }
+    /// The templates as their window lists them and the build menu offers them.
+    void set_templates_model(TemplatesModel model);
     [[nodiscard]] std::vector<TemplateRequest> take_template_requests() {
         return std::exchange(m_template_requests, {});
     }
@@ -482,12 +487,10 @@ public:
     /// The game lost the focus: a button held now may be let go elsewhere, so the windows
     /// over the map forget it (else it would keep the other button from clicking).
     void release_mouse() noexcept {
-        if (m_goods) {
-            m_goods->cancel_press();
-        }
-        if (m_relations) {
-            m_relations->cancel_press();
-        }
+        const auto cancel = [](const auto&... windows) { ((windows ? windows->cancel_press() : void()), ...); };
+        cancel(m_goods, m_relations, m_display, m_keys, m_chat, m_blueprint, m_templates, m_editor, m_keyboard, m_menu,
+               m_multiplayer);
+        m_question_form.cancel_press();
     }
     /// Escape in the window "Warenbilanz": a good's page back to the table, else the window closes.
     void goods_back() noexcept {
@@ -629,6 +632,9 @@ public:
     [[nodiscard]] bool chat_open() const noexcept { return !m_menu_active && m_chat && m_chat->is_open(); }
     /// The lines the chat sent since the last call.
     [[nodiscard]] std::vector<ChatSay> take_chat() { return std::exchange(m_chat_says, {}); }
+
+    /// The sprite of ware 0 in TOOLS, for ui::ware_sprite.
+    [[nodiscard]] std::int32_t ware_icon() const { return m_ctrl.layout().constant("GFXWARE").value_or(192); }
 
     /// A name or a line of the chat is being typed (a savegame's, the player's in the menu, an own
     /// ship's or city's in its window): the keys go there (Windows-1252 text, and the keys of
@@ -833,7 +839,7 @@ private:
     void place_editor_panel();
     /// Where the world's picture lies: all of minimap_rect() once there is a world.
     [[nodiscard]] ui::Rect minimap_image() const;
-    /// m_minimap (a pixel per tile) shrunk to the minimap's w x h pixels into m_minimap_small.
+    /// m_minimap shrunk to the minimap's w x h pixels, and the glaze over it.
     void shrink_minimap(const sim::World& world, std::int32_t w, std::int32_t h);
     /// The glaze over the minimap (Rules::map_visibility) into m_minimap_glaze, at the minimap's size.
     void glaze_minimap(const sim::World& world, const sim::Vision& vision);
@@ -898,10 +904,9 @@ private:
     std::int32_t m_gfx_tutor = 645;          ///< TOOLS.INC GFXTUTOR: the mission window's art
     std::deque<Event> m_events;              ///< newest first, at most three
     std::vector<diplomacy::Offer> m_offers;  ///< the offers the status bar shows, as last drawn
-    std::vector<std::uint8_t> m_minimap;
-    std::vector<std::uint8_t> m_minimap_small;  ///< as drawn: a pixel per pixel of the minimap
+    MinimapPicture m_minimap;
     std::vector<std::uint8_t> m_minimap_glaze;  ///< over it: the unexplored and the fog, empty without
-    std::int32_t m_minimap_w = 0;               ///< size of m_minimap_small
+    std::int32_t m_minimap_w = 0;               ///< size it was shrunk to last
     std::int32_t m_minimap_h = 0;
     std::uint64_t m_minimap_ms = 0;
     bool m_minimap_rebuild = true;   ///< the whole picture must be made again (a new game)
