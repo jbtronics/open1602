@@ -44,7 +44,7 @@ bool drag_passable(DragLine line, std::int32_t kind, bool gate_centre) noexcept 
 }
 
 std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
-                                DragLine line, TilePos from, TilePos to, std::uint8_t rotation, bool nearest) {
+                                DragLine line, TilePos from, TilePos to, std::uint8_t rotation) {
     std::vector<DragStep> cursor_only{DragStep{to.x, to.y, rotation}};
     if (island >= world.islands().size() || from == to) {
         return cursor_only;
@@ -129,26 +129,6 @@ std::vector<DragStep> drag_path(const World& world, const assets::BuildingTable&
             }
         }
         layer.swap(next);
-    }
-
-    if (nearest && reach_of(to.x, to.y) <= Blocked) {
-        const auto distance = [to](std::int32_t x, std::int32_t y) {
-            const std::int64_t dx = x - to.x;
-            const std::int64_t dy = y - to.y;
-            return dx * dx + dy * dy;
-        };
-        TilePos best = from;
-        for (std::int32_t y = 0; y < h; ++y) {
-            for (std::int32_t x = 0; x < w; ++x) {
-                if (reach_of(x, y) >= Start && distance(x, y) < distance(best.x, best.y)) {
-                    best = {x, y};
-                }
-            }
-        }
-        if (best == from) {
-            return {DragStep{from.x, from.y, rotation}};
-        }
-        to = best;
     }
 
     // Back from the cursor to the start.

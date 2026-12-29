@@ -494,7 +494,7 @@ tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's m
   from the edges first, as something may well be put down there. This does not depend on the setting for
   the mouse at the screen's edge, which a finger never rests at.
 - A road or wall that a finger drags where it cannot go (past the city's border, onto a building, into the
-  sea) ends on the nearest tile it reaches (`sim::drag_path` with `nearest`); with the mouse it shows
+  sea) ends on the nearest tile it reaches (`app::nearest_drag_path`, outside `engine/sim`, whose files decide who can play together); with the mouse it shows
   nothing there, as in the original.
 - Holding and two fingers are hard to find by trying, so the first game with fingers on a phone opens a
   short introduction (`DisplayMenu::show_guide`, remembered as `display.touch_guide`). The button "Touch"

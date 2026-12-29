@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "nearest_path.hpp"
+
 #include "o1602/sim/command_io.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/growth.hpp"
@@ -490,8 +492,8 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
         }
     } else if (const auto line = line_kind(*b); m_drag_start && line) {
         // The original's path search from the drag start to the cursor.
-        const std::vector<sim::DragStep> path = sim::drag_path(
-            world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation, m_nearest);
+        const std::vector<sim::DragStep> path = (m_nearest ? nearest_drag_path : sim::drag_path)(
+            world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
         // Open1602: a dragged road gets bridges over rivers. A click has no direction to lay one in.
         const assets::BuildingType* bridge = *line == sim::DragLine::Road && path.size() > 1
                                                  ? bridge_for(*m_buildings, *b, world.player(player))

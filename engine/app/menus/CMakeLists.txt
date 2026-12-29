@@ -53,6 +53,7 @@ add_library(o1602_menus
     src/multiplayer_texts.cpp
     src/name_edit.cpp
     src/names.cpp
+    src/nearest_path.cpp
     src/options_panel.cpp
     src/order_questions.cpp
     src/panel_common.cpp
