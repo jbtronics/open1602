@@ -68,6 +68,9 @@ The first build fetches SDL's Android package (checked against its hash) and ann
 `-Pannokit=<clone>` uses a local annokit. `assembleRelease` signs with the key that `O1602_KEYSTORE`,
 `O1602_KEYSTORE_PASSWORD`, `O1602_KEY_ALIAS` and `O1602_KEY_PASSWORD` name, else it leaves the APK unsigned.
 
+The controls for fingers can be tried on a computer with a touchscreen too: `cmake --preset release
+-DO1602_TOUCH=ON`. Without that option a desktop build has none of them.
+
 ## How it fits together
 
 - `SetupActivity`, `GameImport`: ask for the game's folder and copy it. The engine reads plain files,

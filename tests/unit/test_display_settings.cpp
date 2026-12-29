@@ -101,8 +101,10 @@ TEST_CASE("display settings: damaged lines keep what was there") {
     CHECK(d.window_height == 240);
     CHECK(app::read_display_line(d, "ui_scale", "30"));  // below half: automatic
     CHECK(d.ui_scale == 0);
-    CHECK(app::read_display_line(d, "ui_scale", "-1"));
-    CHECK(d.ui_scale == app::kFingerScale);
+    if (app::touch_controls()) {
+        CHECK(app::read_display_line(d, "ui_scale", "-1"));
+        CHECK(d.ui_scale == app::kFingerScale);
+    }
     CHECK(app::read_display_line(d, "ui_scale", "900"));
     CHECK(d.ui_scale == 400);
 }
@@ -141,8 +143,11 @@ TEST_CASE("display settings: the interface's scale") {
     CHECK(app::ui_scale_for(150, 1280, 800, 1.0F) == 800.0 / 768.0);
     CHECK(app::ui_scale_for(75, 1920, 1080, 1.0F) == 0.75);
     CHECK(app::next_ui_scale(0) == 75);
-    CHECK(app::next_ui_scale(300) == app::kFingerScale);
-    CHECK(app::next_ui_scale(app::kFingerScale) == 0);
+    // The size for fingers is offered only with their controls (O1602_TOUCH).
+    const std::int32_t last = app::touch_controls() ? app::kFingerScale : 300;
+    CHECK(app::next_ui_scale(last) == 0);
+    CHECK(app::next_ui_scale(250) == 300);
+    CHECK(app::next_ui_scale(300) == (app::touch_controls() ? app::kFingerScale : 0));
     // For fingers: larger than the whole panel fits, by the display's density, never narrower than the original's map.
     CHECK(app::ui_scale_for(app::kFingerScale, 2400, 1080, 2.625F) == 1080 / app::kFingerPanelH);
     CHECK(app::ui_scale_for(app::kFingerScale, 2400, 1080, 1.5F) == 1.5);
@@ -150,9 +155,9 @@ TEST_CASE("display settings: the interface's scale") {
     CHECK(app::ui_scale_for(app::kFingerScale, 2560, 1440, 1.0F) == 1440.0 / 768.0);
     CHECK(app::next_ui_scale(33) == 0);
     CHECK(app::previous_ui_scale(75) == 0);
-    CHECK(app::previous_ui_scale(0) == app::kFingerScale);
-    CHECK(app::previous_ui_scale(app::kFingerScale) == 300);
-    CHECK(app::previous_ui_scale(33) == app::kFingerScale);
+    CHECK(app::previous_ui_scale(0) == last);
+    CHECK(app::previous_ui_scale(last) == (app::touch_controls() ? 300 : 250));
+    CHECK(app::previous_ui_scale(33) == last);
     for (const std::int32_t s : app::kUiScales) {
         CHECK(app::previous_ui_scale(app::next_ui_scale(s)) == s);
     }
@@ -271,7 +276,7 @@ TEST_CASE("display menu: a click on a row changes it, the button closes the wind
     CHECK(model.settings.window_width == 1280);
     CHECK(model.settings.window_height == 720);
     CHECK(app::DisplayMenu::choose_previous(model, Item::UiScale));
-    CHECK(model.settings.ui_scale == app::kFingerScale);
+    CHECK(model.settings.ui_scale == (app::touch_controls() ? app::kFingerScale : 300));
     const std::int32_t cx = app::DisplayMenu::kWidth - 24 - 90;
     const std::int32_t cy = app::DisplayMenu::kHeight - 34;
     CHECK(menu.mouse(cx, cy, true, model) == app::DisplayMenu::Result::None);

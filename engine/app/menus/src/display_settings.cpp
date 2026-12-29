@@ -92,6 +92,14 @@ WindowSize previous_window_size(const std::vector<WindowSize>& sizes, WindowSize
     return sizes.back();
 }
 
+bool handheld() noexcept {
+    return kHandheld;
+}
+
+bool touch_controls() noexcept {
+    return kTouch;
+}
+
 double ui_scale_for(std::int32_t ui_scale, std::int32_t width, std::int32_t height, float display_scale) noexcept {
     const double fit = std::min(static_cast<double>(std::max(width, 1)) / ui::kDesignWidth,
                                 static_cast<double>(std::max(height, 1)) / ui::kDesignHeight);
@@ -195,7 +203,7 @@ bool read_display_line(DisplaySettings& s, std::string_view key, std::string_vie
     }
     if (key == "ui_scale") {
         std::int32_t n = 0;
-        if (!read_number(value, kFingerScale, 400, n)) {
+        if (!read_number(value, kUiScales.back() == kFingerScale ? kFingerScale : 0, 400, n)) {
             return false;
         }
         s.ui_scale = n != kFingerScale && n < 50 ? 0 : n;  // anything smaller than half is automatic

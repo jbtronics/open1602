@@ -65,7 +65,14 @@ void push(SDL_Event e) {
 
 }  // namespace
 
+bool from_finger(SDL_MouseID which) noexcept {
+    return touch_controls() && which == SDL_TOUCH_MOUSEID;
+}
+
 TouchInput::TouchInput() {
+    if (!touch_controls()) {
+        return;
+    }
     // The fingers' own events only: SDL's mouse for the first finger would click as well.
     (void)SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     // Android's back button comes as a key instead of closing the app.
@@ -73,9 +80,12 @@ TouchInput::TouchInput() {
 }
 
 bool TouchInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* window) {
+    if (!touch_controls()) {
+        return false;
+    }
     switch (event.type) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
-            m_used = event.button.which == SDL_TOUCH_MOUSEID;
+            m_used = from_finger(event.button.which);
             return false;
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP: {

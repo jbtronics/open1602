@@ -32,6 +32,16 @@ inline constexpr bool kHandheld = true;
 #else
 inline constexpr bool kHandheld = false;
 #endif
+/// The controls for fingers are built in (the CMake option O1602_TOUCH).
+#if O1602_TOUCH
+inline constexpr bool kTouch = true;
+#else
+inline constexpr bool kTouch = false;
+#endif
+static_assert(kTouch || !kHandheld, "a phone needs the controls for fingers (O1602_TOUCH)");
+/// The same to ask in the code: no compiler warns of a condition that is always true.
+[[nodiscard]] bool handheld() noexcept;
+[[nodiscard]] bool touch_controls() noexcept;
 
 /// DisplaySettings::ui_scale for fingers.
 inline constexpr std::int32_t kFingerScale = -1;
@@ -139,7 +149,11 @@ inline constexpr std::int32_t kEdgeSpeedMax = 300;
 inline constexpr std::int32_t kEdgeSpeedStep = 25;
 
 /// The interface sizes offered, in percent (0: automatic).
+#if O1602_TOUCH
 inline constexpr std::array<std::int32_t, 10> kUiScales = {0, 75, 100, 125, 150, 175, 200, 250, 300, kFingerScale};
+#else
+inline constexpr std::array<std::int32_t, 9> kUiScales = {0, 75, 100, 125, 150, 175, 200, 250, 300};
+#endif
 
 struct WindowSize {
     std::int32_t width = 0;

@@ -356,7 +356,7 @@ void MapViewer::slots_changed() {
 }
 
 void MapViewer::transfer_saves() {
-    if (!kHandheld || !m_hud) {
+    if (!handheld() || !m_hud) {
         return;
     }
     if (m_hud->take_savegames_request()) {
@@ -391,7 +391,7 @@ void MapViewer::transfer_saves() {
 }
 
 void MapViewer::spare_battery() {
-    if (!kHandheld) {
+    if (!handheld()) {
         return;
     }
     const BatterySaver saver = m_app_settings.display.battery_saver;

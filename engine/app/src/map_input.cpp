@@ -15,6 +15,7 @@
 #include "farm_fields.hpp"
 #include "key_help.hpp"
 #include "order_questions.hpp"
+#include "touch_input.hpp"
 
 #include "annokit/core/file.hpp"
 #include "annokit/core/text.hpp"
@@ -1030,7 +1031,8 @@ void MapInput::scroll_with_finger(std::uint32_t delta_ms) {
     if (!m_finger || !m_left_down || !drags || !m_hud || m_editor || edge_scroll_paused()) {
         return;
     }
-    const auto [x, y] = *m_finger;
+    const double x = static_cast<double>(m_finger->first);
+    const double y = static_cast<double>(m_finger->second);
     if (!over_map(x, y)) {
         return;
     }
@@ -1055,8 +1057,8 @@ void MapInput::scroll_with_finger(std::uint32_t delta_ms) {
     e.type = SDL_EVENT_MOUSE_MOTION;
     e.motion.which = SDL_TOUCH_MOUSEID;
     e.motion.state = SDL_BUTTON_LMASK;
-    e.motion.x = x;
-    e.motion.y = y;
+    e.motion.x = m_finger->first;
+    e.motion.y = m_finger->second;
     dispatch(e);
 }
 
@@ -1523,7 +1525,7 @@ void MapInput::handle_event(const SDL_Event& original) {
         dispatch(event);
         return;
     }
-    if ((motion ? event.motion.which : event.button.which) != SDL_TOUCH_MOUSEID) {
+    if (!from_finger(motion ? event.motion.which : event.button.which)) {
         m_finger_up = false;
         dispatch(event);
         return;
@@ -1883,7 +1885,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                                       static_cast<std::int32_t>(event.motion.y));
             m_mouse_x = static_cast<double>(event.motion.x);
             m_mouse_y = static_cast<double>(event.motion.y);
-            if (event.motion.which == SDL_TOUCH_MOUSEID && m_left_down && m_tool.dragging() && !m_tool.held() &&
+            if (from_finger(event.motion.which) && m_left_down && m_tool.dragging() && !m_tool.held() &&
                 m_tool.carries()) {
                 m_mouse_y -= kFingerLift * static_cast<double>(m_window.display_scale());  // not under the finger
             }
@@ -2047,14 +2049,14 @@ void MapInput::dispatch(const SDL_Event& event) {
                 }
             } else if (event.button.button == SDL_BUTTON_LEFT && m_tool.active()) {
                 m_proposed = false;  // the player takes it, or puts another
-                if (m_tool.held() && event.button.which == SDL_TOUCH_MOUSEID && grab_held()) {
+                if (m_tool.held() && from_finger(event.button.which) && grab_held()) {
                     break;
                 }
                 if (m_tool.held()) {
                     m_tool.release();
                 }
                 if (const auto spot = spot_at_mouse(); spot && !m_tool.anchored()) {
-                    const bool finger = event.button.which == SDL_TOUCH_MOUSEID;
+                    const bool finger = from_finger(event.button.which);
                     m_tool.set_nearest(finger);
                     m_line_end = finger ? spot : std::nullopt;
                     m_tool.press(*spot);
@@ -2156,7 +2158,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                 }
                 const auto spot = spot_at_mouse();
                 m_tool.set_pave_area((SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
-                if (spot && event.button.which == SDL_TOUCH_MOUSEID && m_tool.hold(*spot)) {
+                if (spot && from_finger(event.button.which) && m_tool.hold(*spot)) {
                     break;  // a finger is easily put wrong: the button confirms what it left there
                 }
                 if (spot && m_click_roads && m_tool.anchor(*spot)) {
@@ -2176,7 +2178,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                 const auto notches = static_cast<std::int32_t>(m_wheel_rest);
                 m_wheel_rest -= static_cast<float>(notches);
                 // A list keeps to the finger; the wheel goes further.
-                m_hud->goods_wheel(notches, event.wheel.which == SDL_TOUCH_MOUSEID ? 1 : 3);
+                m_hud->goods_wheel(notches, from_finger(event.wheel.which) ? 1 : 3);
                 break;
             }
             if (m_hud && m_hud->relations_open()) {
@@ -2195,7 +2197,7 @@ void MapInput::dispatch(const SDL_Event& event) {
                 }
                 break;
             }
-            const bool finger = event.wheel.which == SDL_TOUCH_MOUSEID;
+            const bool finger = from_finger(event.wheel.which);
             if (m_hud && m_hud->covers(static_cast<std::int32_t>(event.wheel.mouse_x),
                                        static_cast<std::int32_t>(event.wheel.mouse_y))) {
                 // The panel larger than the screen first, then the list on it.
@@ -2236,7 +2238,8 @@ void MapInput::dispatch(const SDL_Event& event) {
 void MapInput::place_screen_keyboard() {
     const std::optional<ui::Rect> at = ui::typed_text();
     const bool moved = at && (!m_keyboard_at || std::abs(at->y - m_keyboard_at->y) > at->h / 2);
-    const bool late = m_keyboard_wait > 0 && --m_keyboard_wait == 0;
+    const bool late = m_keyboard_wait == 1;
+    m_keyboard_wait = std::max(0, m_keyboard_wait - 1);
     if (!moved && !late) {
         return;
     }
@@ -2255,10 +2258,12 @@ void MapInput::place_screen_keyboard() {
 void MapInput::sync_text_input() {
     // SDL sends no text (SDL_EVENT_TEXT_INPUT) without it.
     const bool typing = m_hud && m_hud->typing();
+    // A phone's keyboard waits for the place of the text (place_screen_keyboard()).
+    const bool waits = touch_controls() && SDL_HasScreenKeyboardSupport();
     if (typing && m_text_input && std::exchange(m_pad_click, false)) {
         m_hud->show_keyboard(!SDL_HasScreenKeyboardSupport());
     }
-    if (typing && !SDL_HasScreenKeyboardSupport()) {  // else place_screen_keyboard() tells the area
+    if (typing && !waits) {
         // An input method (Chinese, dead keys, emoji) composes beside the field, not in a corner.
         if (const ui::Rect area = ui::typing_area(); area != m_typing_area) {
             m_typing_area = area;
@@ -2271,7 +2276,7 @@ void MapInput::sync_text_input() {
         }
     }
     if (typing == m_text_input) {
-        if (typing && SDL_HasScreenKeyboardSupport()) {
+        if (typing && waits) {
             place_screen_keyboard();
         }
         return;
@@ -2283,7 +2288,7 @@ void MapInput::sync_text_input() {
         if (m_hud) {
             m_hud->show_keyboard(m_pad_used && !SDL_HasScreenKeyboardSupport());
         }
-        if (SDL_HasScreenKeyboardSupport()) {
+        if (waits) {
             constexpr std::int32_t kMostFrames = 10;
             ui::forget_typed_text();
             m_keyboard_at.reset();

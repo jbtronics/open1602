@@ -450,7 +450,9 @@ multiplayer game.
 
 Fingers play the game on Android ([android/README.md](../../android/README.md) has the table) by
 becoming the mouse, as controllers do: `app::TouchGestures` (`touch_gestures.hpp`, no platform, with
-tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's mouse events.
+tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's mouse events. They are
+built in with the CMake option `O1602_TOUCH`: always for Android, else only when it is switched on.
+Without it a touchscreen is SDL's mouse, and nothing of this section shows.
 
 - A drag on the map moves it, since that is what fingers do most; the selection rectangle takes a
   short hold first. With a building tool in hand, and in the editor, the drag draws instead, and two

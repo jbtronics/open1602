@@ -17,6 +17,10 @@ namespace o1602::app {
 
 class MapInput;
 
+/// Whether a mouse event of this device is a finger's (TouchInput). Without the controls for fingers
+/// (kTouch) SDL's own mouse for the first finger counts as any mouse.
+[[nodiscard]] bool from_finger(SDL_MouseID which) noexcept;
+
 class TouchInput {
 public:
     TouchInput();
